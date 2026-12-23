@@ -1,0 +1,43 @@
+html:root {
+  --el-color-primary: #2f6fed;
+  --el-color-primary-light-3: #6b97f2;
+  --el-color-primary-light-5: #97b6f7;
+  --el-color-primary-light-7: #c3d4fa;
+  --el-color-primary-light-8: #d9e3fc;
+  --el-color-primary-light-9: #eef3fe;
+  --el-color-primary-dark-2: #1f5fd8;
+  --el-border-radius-base: 12px;
+  --el-border-radius-small: 8px;
+  --el-font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  --el-bg-color-page: #f7f8fa;
+  --el-bg-color: #ffffff;
+  --el-bg-color-overlay: #ffffff;
+  --el-fill-color-blank: #ffffff;
+  --el-text-color-primary: #1b1f24;
+  --el-text-color-regular: #4b5563;
+  --el-text-color-secondary: #6b7280;
+  --el-text-color-placeholder: #9aa1ac;
+  --el-border-color: #e6e8ec;
+  --el-border-color-light: #eceef2;
+  --el-border-color-lighter: #f0f2f5;
+  --el-box-shadow-light: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px rgba(16, 24, 40, 0.06);
+}
+
+html.dark:root {
+  color-scheme: dark;
+  --el-bg-color-page: #16181d;
+  --el-bg-color: #1e2126;
+  --el-bg-color-overlay: #23272e;
+  --el-fill-color-blank: #1e2126;
+  --el-fill-color: #23272e;
+  --el-fill-color-light: #272c34;
+  --el-fill-color-lighter: #2b3038;
+  --el-text-color-primary: #e8eaed;
+  --el-text-color-regular: #c3c9d2;
+  --el-text-color-secondary: #9aa3af;
+  --el-text-color-placeholder: #6f7783;
+  --el-border-color: #2c3038;
+  --el-border-color-light: #333842;
+  --el-border-color-lighter: #3a404a;
+  --el-mask-color: rgba(10, 12, 16, 0.7);
+}

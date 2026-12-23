@@ -1,0 +1,6 @@
+[build]
+target-dir = "D:/mtool-target"
+
+[target.x86_64-pc-windows-gnu]
+linker = "D:/tool/mingw/mingw64/bin/gcc.exe"
+ar = "D:/tool/mingw/mingw64/bin/ar.exe"

@@ -1,3 +1,6 @@
+export const GITHUB_UPDATE_REPO = "Slammingbang/MTool";
+export const GITEE_UPDATE_REPO = "xiaobaibo/MTool";
+
 export interface ReleaseAsset {
   name: string;
   browser_download_url: string;

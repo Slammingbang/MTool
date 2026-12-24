@@ -57,8 +57,6 @@ pub fn default_config() -> Value {
             "lastModule": "print",
             "closeToTray": true,
             "sidebarCollapsed": false,
-            "updateRepo": "Slammingbang/MTool",
-            "updateRepoGitee": "xiaobaibo/MTool",
             "logRetentionDays": 7
         },
         "modules": {

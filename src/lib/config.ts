@@ -8,8 +8,6 @@ export interface UiConfig {
   lastModule: string;
   closeToTray: boolean;
   sidebarCollapsed: boolean;
-  updateRepo: string;
-  updateRepoGitee: string;
   logRetentionDays: number;
 }
 
@@ -35,8 +33,6 @@ export const defaultConfig: AppConfig = {
     lastModule: "print",
     closeToTray: true,
     sidebarCollapsed: false,
-    updateRepo: "Slammingbang/MTool",
-    updateRepoGitee: "xiaobaibo/MTool",
     logRetentionDays: 7,
   },
   modules: {
@@ -55,8 +51,6 @@ export function mergeConfig(raw: Partial<AppConfig> | null | undefined): AppConf
   if (!raw) return base;
   const ui = raw.ui ?? {};
   base.ui = { ...base.ui, ...ui };
-  if (!base.ui.updateRepo.trim()) base.ui.updateRepo = "Slammingbang/MTool";
-  if (!base.ui.updateRepoGitee.trim()) base.ui.updateRepoGitee = "xiaobaibo/MTool";
   base.ui.logRetentionDays = clampDays(Number(base.ui.logRetentionDays));
   const print = (raw.modules?.print ?? {}) as Partial<PrintModuleConfig>;
   base.modules.print = { ...base.modules.print, ...print };

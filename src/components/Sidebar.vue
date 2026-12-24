@@ -17,6 +17,7 @@ import {
 import type { Component } from "vue";
 import { activeModules } from "../modules";
 import { useAppStore } from "../stores/app";
+import { GITEE_UPDATE_REPO, GITHUB_UPDATE_REPO } from "../lib/update";
 import UpdateDialog from "./UpdateDialog.vue";
 import AnnouncementDialog from "./AnnouncementDialog.vue";
 
@@ -39,8 +40,8 @@ const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
 const version = ref("0.1.0");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
-const updateRepo = computed(() => app.config.ui.updateRepo || "");
-const updateRepoGitee = computed(() => app.config.ui.updateRepoGitee || "");
+const updateRepo = GITHUB_UPDATE_REPO;
+const updateRepoGitee = GITEE_UPDATE_REPO;
 
 function iconOf(name: string): Component {
   return iconMap[name] ?? MenuIcon;

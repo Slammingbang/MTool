@@ -210,38 +210,6 @@ onMounted(async () => {
       <section class="card setting-card">
         <div class="card-title">
           <span class="title-icon"><el-icon :size="15"><FolderOpened /></el-icon></span>
-          <h2>更新</h2>
-        </div>
-        <div class="setting-row">
-          <div class="setting-text">
-            <b>GitHub 仓库</b>
-            <p>检查更新和读取公告的仓库，格式为 owner/repo。</p>
-          </div>
-          <el-input
-            :model-value="app.config.ui.updateRepo"
-            class="repo-input"
-            placeholder="owner/repo"
-            @update:model-value="(value: string) => { app.config.ui.updateRepo = value; app.persist(); }"
-          />
-        </div>
-        <div class="setting-row">
-          <div class="setting-text">
-            <b>Gitee 镜像仓库</b>
-            <p>优先用于检查更新，失败时自动回退 GitHub。</p>
-          </div>
-          <el-input
-            :model-value="app.config.ui.updateRepoGitee"
-            class="repo-input"
-            placeholder="owner/repo"
-            @update:model-value="(value: string) => { app.config.ui.updateRepoGitee = value; app.persist(); }"
-          />
-        </div>
-        <p class="data-hint">检查更新优先读取 Gitee 镜像，失败时回退 GitHub Release；不会自动下载或安装。</p>
-      </section>
-
-      <section class="card setting-card">
-        <div class="card-title">
-          <span class="title-icon"><el-icon :size="15"><FolderOpened /></el-icon></span>
           <h2>本地数据</h2>
         </div>
         <div class="data-dir-box">
@@ -494,10 +462,6 @@ onMounted(async () => {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
-}
-
-.repo-input {
-  width: 260px;
 }
 
 .data-dir-main {

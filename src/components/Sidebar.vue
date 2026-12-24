@@ -40,6 +40,7 @@ const version = ref("0.1.0");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
 const updateRepo = computed(() => app.config.ui.updateRepo || "");
+const updateRepoGitee = computed(() => app.config.ui.updateRepoGitee || "");
 
 function iconOf(name: string): Component {
   return iconMap[name] ?? MenuIcon;
@@ -115,8 +116,13 @@ onMounted(async () => {
       v-model="updateOpen"
       :current-version="version"
       :repo="updateRepo"
+      :gitee-repo="updateRepoGitee"
     />
-    <AnnouncementDialog v-model="announcementOpen" :repo="updateRepo" />
+    <AnnouncementDialog
+      v-model="announcementOpen"
+      :repo="updateRepo"
+      :gitee-repo="updateRepoGitee"
+    />
   </aside>
 </template>
 

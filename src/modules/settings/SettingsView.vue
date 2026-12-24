@@ -224,7 +224,19 @@ onMounted(async () => {
             @update:model-value="(value: string) => { app.config.ui.updateRepo = value; app.persist(); }"
           />
         </div>
-        <p class="data-hint">检查更新只读取 GitHub Release，不会自动下载或安装。</p>
+        <div class="setting-row">
+          <div class="setting-text">
+            <b>Gitee 镜像仓库</b>
+            <p>优先用于检查更新，失败时自动回退 GitHub。</p>
+          </div>
+          <el-input
+            :model-value="app.config.ui.updateRepoGitee"
+            class="repo-input"
+            placeholder="owner/repo"
+            @update:model-value="(value: string) => { app.config.ui.updateRepoGitee = value; app.persist(); }"
+          />
+        </div>
+        <p class="data-hint">检查更新优先读取 Gitee 镜像，失败时回退 GitHub Release；不会自动下载或安装。</p>
       </section>
 
       <section class="card setting-card">

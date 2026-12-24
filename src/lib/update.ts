@@ -1,3 +1,8 @@
+export interface ReleaseAsset {
+  name: string;
+  browser_download_url: string;
+}
+
 export interface GitHubRelease {
   tag_name: string;
   name?: string | null;
@@ -5,6 +10,7 @@ export interface GitHubRelease {
   html_url: string;
   published_at?: string | null;
   prerelease?: boolean;
+  assets?: ReleaseAsset[];
 }
 
 export interface UpdateInfo {
@@ -12,6 +18,17 @@ export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string;
   hasUpdate: boolean;
+  source: "gitee" | "github";
+}
+
+interface GiteeRelease {
+  tag_name: string;
+  name?: string | null;
+  body?: string | null;
+  created_at?: string | null;
+  published_at?: string | null;
+  prerelease?: boolean;
+  assets?: ReleaseAsset[];
 }
 
 export function normalizeVersion(version: string): string {
@@ -30,30 +47,87 @@ export function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-export async function fetchLatestRelease(repo: string): Promise<GitHubRelease> {
+function toRelease(release: GiteeRelease, repo: string, source: "gitee" | "github"): GitHubRelease {
+  return {
+    tag_name: release.tag_name,
+    name: release.name,
+    body: release.body,
+    html_url:
+      source === "gitee"
+        ? `https://gitee.com/${repo}/releases/tag/${encodeURIComponent(release.tag_name)}`
+        : "",
+    published_at: release.published_at ?? release.created_at ?? null,
+    prerelease: release.prerelease,
+    assets: release.assets ?? [],
+  };
+}
+
+export async function fetchLatestGiteeRelease(repo: string): Promise<GitHubRelease> {
   const trimmed = repo.trim();
-  if (!trimmed) {
-    throw new Error("还没有配置 GitHub 仓库，请到设置中填写 owner/repo。");
+  if (!trimmed) throw new Error("还没有配置 Gitee 仓库。");
+  const response = await fetch(`https://gitee.com/api/v5/repos/${trimmed}/releases/latest`);
+  if (response.status === 404) {
+    throw new Error(`Gitee 仓库 ${trimmed} 不存在，或还没有发布 Release。`);
   }
+  if (!response.ok) {
+    throw new Error(`Gitee 请求失败（HTTP ${response.status}）`);
+  }
+  return toRelease((await response.json()) as GiteeRelease, trimmed, "gitee");
+}
+
+export async function fetchLatestGitHubRelease(repo: string): Promise<GitHubRelease> {
+  const trimmed = repo.trim();
+  if (!trimmed) throw new Error("还没有配置 GitHub 仓库。");
   const response = await fetch(`https://api.github.com/repos/${trimmed}/releases/latest`, {
     headers: { Accept: "application/vnd.github+json" },
   });
   if (response.status === 404) {
-    throw new Error(`仓库 ${trimmed} 不存在，或还没有发布 Release。`);
+    throw new Error(`GitHub 仓库 ${trimmed} 不存在，或还没有发布 Release。`);
   }
   if (!response.ok) {
     throw new Error(`GitHub 请求失败（HTTP ${response.status}）`);
   }
-  return (await response.json()) as GitHubRelease;
+  const release = (await response.json()) as GitHubRelease;
+  return {
+    ...release,
+    html_url: release.html_url || `https://github.com/${trimmed}/releases/tag/${encodeURIComponent(release.tag_name)}`,
+  };
 }
 
-export async function checkUpdate(repo: string, currentVersion: string): Promise<UpdateInfo> {
-  const release = await fetchLatestRelease(repo);
+export async function fetchLatestReleaseFromAny(
+  githubRepo: string,
+  giteeRepo: string,
+): Promise<{ release: GitHubRelease; source: "gitee" | "github" }> {
+  const errors: string[] = [];
+  if (giteeRepo.trim()) {
+    try {
+      return { release: await fetchLatestGiteeRelease(giteeRepo), source: "gitee" };
+    } catch (reason) {
+      errors.push(`Gitee：${reason instanceof Error ? reason.message : String(reason)}`);
+    }
+  }
+  if (githubRepo.trim()) {
+    try {
+      return { release: await fetchLatestGitHubRelease(githubRepo), source: "github" };
+    } catch (reason) {
+      errors.push(`GitHub：${reason instanceof Error ? reason.message : String(reason)}`);
+    }
+  }
+  throw new Error(errors.join("；") || "还没有配置更新仓库。");
+}
+
+export async function checkUpdate(
+  githubRepo: string,
+  giteeRepo: string,
+  currentVersion: string,
+): Promise<UpdateInfo> {
+  const { release, source } = await fetchLatestReleaseFromAny(githubRepo, giteeRepo);
   const latestVersion = normalizeVersion(release.tag_name || release.name || "");
   return {
     release,
     currentVersion: normalizeVersion(currentVersion),
     latestVersion,
     hasUpdate: latestVersion ? compareVersions(latestVersion, currentVersion) > 0 : false,
+    source,
   };
 }

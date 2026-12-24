@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { ElMessage } from "element-plus";
 import { Link, Refresh, WarningFilled } from "@element-plus/icons-vue";
@@ -9,6 +9,7 @@ const props = defineProps<{
   modelValue: boolean;
   currentVersion: string;
   repo: string;
+  giteeRepo: string;
 }>();
 
 const emit = defineEmits<{
@@ -19,12 +20,16 @@ const loading = ref(false);
 const info = ref<UpdateInfo | null>(null);
 const error = ref("");
 
+const downloadAsset = computed(() =>
+  info.value?.release.assets?.find((asset) => /\.exe$/i.test(asset.name)),
+);
+
 async function runCheck() {
   loading.value = true;
   error.value = "";
   info.value = null;
   try {
-    info.value = await checkUpdate(props.repo, props.currentVersion);
+    info.value = await checkUpdate(props.repo, props.giteeRepo, props.currentVersion);
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {
@@ -38,6 +43,18 @@ async function openRelease() {
     await invoke("app_open_url", { url: info.value.release.html_url });
   } catch (reason) {
     ElMessage.error(`打开发布页失败：${String(reason)}`);
+  }
+}
+
+async function downloadRelease() {
+  if (!downloadAsset.value) {
+    await openRelease();
+    return;
+  }
+  try {
+    await invoke("app_open_url", { url: downloadAsset.value.browser_download_url });
+  } catch (reason) {
+    ElMessage.error(`打开下载链接失败：${String(reason)}`);
   }
 }
 
@@ -74,15 +91,19 @@ watch(
         </div>
         <div class="result-banner" :class="{ available: info.hasUpdate }">
           <el-icon :size="18"><Link v-if="info.hasUpdate" /><WarningFilled v-else /></el-icon>
-          <span v-if="info.hasUpdate">发现新版本，可前往 GitHub 下载。</span>
+          <span v-if="info.hasUpdate">发现新版本，可下载更新。</span>
           <span v-else>当前已经是最新版本。</span>
+          <span class="result-source">来源：{{ info.source === "gitee" ? "Gitee 镜像" : "GitHub" }}</span>
         </div>
         <div v-if="info.release.body" class="release-notes">
           <div class="notes-title">{{ info.release.name || info.release.tag_name }}</div>
           <div class="notes-body">{{ info.release.body }}</div>
         </div>
         <div v-if="info.hasUpdate" class="release-actions">
-          <el-button type="primary" :icon="Link" @click="openRelease">打开发布页</el-button>
+          <el-button v-if="downloadAsset" type="primary" :icon="Link" @click="downloadRelease">
+            下载安装包
+          </el-button>
+          <el-button v-else type="primary" :icon="Link" @click="openRelease">打开发布页</el-button>
         </div>
       </template>
 
@@ -155,6 +176,12 @@ watch(
 .result-banner.available {
   color: var(--accent);
   background: var(--accent-weak);
+}
+
+.result-source {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
 }
 
 .release-notes {

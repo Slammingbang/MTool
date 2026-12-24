@@ -3,11 +3,12 @@ import { ref, watch } from "vue";
 import { Bell, Link } from "@element-plus/icons-vue";
 import { invoke } from "@tauri-apps/api/core";
 import { localAnnouncements } from "../lib/announcements";
-import { fetchLatestRelease, type GitHubRelease } from "../lib/update";
+import { fetchLatestReleaseFromAny, type GitHubRelease } from "../lib/update";
 
 const props = defineProps<{
   modelValue: boolean;
   repo: string;
+  giteeRepo: string;
 }>();
 
 const emit = defineEmits<{
@@ -23,7 +24,8 @@ async function load() {
   error.value = "";
   release.value = null;
   try {
-    release.value = await fetchLatestRelease(props.repo);
+    const result = await fetchLatestReleaseFromAny(props.repo, props.giteeRepo);
+    release.value = result.release;
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason);
   } finally {

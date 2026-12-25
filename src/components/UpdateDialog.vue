@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { Download, Refresh, WarningFilled } from "@element-plus/icons-vue";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -15,7 +15,7 @@ const emit = defineEmits<{
 
 const checking = ref(false);
 const installing = ref(false);
-const info = ref<Update | null>(null);
+const info = shallowRef<Update | null>(null);
 const error = ref("");
 const downloaded = ref(0);
 const total = ref<number | undefined>(undefined);

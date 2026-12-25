@@ -2,6 +2,20 @@
 
 本文件是应用内「公告」的数据源。发布新版本前，先更新这里，再同步版本号、提交代码并打 tag。
 
+## 0.2.3 - 2026-12-25
+
+> 修复软件内更新报错，并增加启动自动检查更新提醒。
+
+### 修复
+
+- 修复点击「立即更新」时报 `Cannot read private member from an object whose class did not declare it` 的问题。
+- 原因是 Tauri Updater 的 `Update` 对象被 Vue `ref` 转成 Proxy，内部私有字段无法读取；改用 `shallowRef` 后修复。
+
+### 更新
+
+- 启动后自动检查更新，有新版本时弹出通知，并在左下角「检查更新」显示红点。
+- 本次仅发布 Gitee，GitHub 保持 0.2.1。
+
 ## 0.2.2 - 2026-12-25
 
 > 仅用于验证 Gitee 软件内自动更新。

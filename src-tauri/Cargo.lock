@@ -2224,7 +2224,7 @@ dependencies = [
 
 [[package]]
 name = "mtool"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "chrono",
  "image",
@@ -5145,3 +5145,4 @@ dependencies = [
  "syn 3.0.10",
  "winnow",
 ]
+

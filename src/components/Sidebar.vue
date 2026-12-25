@@ -38,7 +38,7 @@ const iconMap: Record<string, Component> = {
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.2.3");
+const version = ref("0.2.4");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
 const updateHint = ref("");

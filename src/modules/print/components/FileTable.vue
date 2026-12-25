@@ -2,11 +2,11 @@
 import { computed } from "vue";
 import { Document } from "@element-plus/icons-vue";
 import type { FileStatusInfo, PdfItem } from "../api";
-import { formatBytes, formatTime } from "../../../lib/format";
 
 const props = defineProps<{
   files: PdfItem[];
   selected: string[];
+  amounts: Record<string, number | null>;
   statuses: Record<string, FileStatusInfo>;
   loading?: boolean;
 }>();
@@ -16,7 +16,14 @@ const emit = defineEmits<{
   setSelected: [path: string, value: boolean];
   setAll: [value: boolean];
   previewFile: [path: string];
+  updateAmount: [path: string, value: number | null];
 }>();
+
+function onAmountChange(path: string, event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim();
+  const value = raw === "" ? null : Number(raw);
+  emit("updateAmount", path, value !== null && Number.isFinite(value) ? value : null);
+}
 
 const selectable = computed(() => props.files);
 const checkedCount = computed(
@@ -62,7 +69,7 @@ function rowClass({ row }: { row: PdfItem }): string {
         />
       </template>
     </el-table-column>
-    <el-table-column label="文件名" min-width="260">
+    <el-table-column label="文件名" min-width="420">
       <template #default="{ row }">
         <div class="file-cell">
           <span class="file-icon"><el-icon :size="15"><Document /></el-icon></span>
@@ -72,19 +79,20 @@ function rowClass({ row }: { row: PdfItem }): string {
         </div>
       </template>
     </el-table-column>
-    <el-table-column label="页数" width="78" align="right">
+    <el-table-column label="金额" width="120" align="right">
       <template #default="{ row }">
-        <span class="mono">{{ row.pages === null ? "—" : row.pages }}</span>
-      </template>
-    </el-table-column>
-    <el-table-column label="大小" width="96" align="right">
-      <template #default="{ row }">
-        <span class="muted mono">{{ formatBytes(row.size) }}</span>
-      </template>
-    </el-table-column>
-    <el-table-column label="修改时间" width="150">
-      <template #default="{ row }">
-        <span class="muted mono">{{ formatTime(row.mtime) }}</span>
+        <div class="amount-cell" @click.stop>
+          <span class="amount-prefix">¥</span>
+          <input
+            class="amount-input"
+            type="number"
+            min="0"
+            step="0.01"
+            :value="amounts[row.path] ?? ''"
+            placeholder="未识别"
+            @change="onAmountChange(row.path, $event)"
+          />
+        </div>
       </template>
     </el-table-column>
     <el-table-column label="状态" width="100" align="center">
@@ -131,6 +139,7 @@ function rowClass({ row }: { row: PdfItem }): string {
 }
 
 .file-name {
+  flex: 1;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -138,15 +147,55 @@ function rowClass({ row }: { row: PdfItem }): string {
   color: inherit;
   font: inherit;
   text-align: left;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.45;
   cursor: pointer;
 }
 
 .file-name:hover {
   color: var(--accent);
   text-decoration: underline;
+}
+
+.amount-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.amount-prefix {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.amount-input {
+  width: 96px;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+  outline: none;
+}
+
+.amount-input:hover {
+  border-color: var(--line);
+}
+
+.amount-input:focus {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+
+.amount-input::-webkit-inner-spin-button,
+.amount-input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
 }
 
 :deep(.row-failed td) {

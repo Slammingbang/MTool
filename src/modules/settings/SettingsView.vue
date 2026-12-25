@@ -28,7 +28,7 @@ interface AppPaths {
 }
 
 const app = useAppStore();
-const paths = ref<AppPaths>({ root: "", configPath: "", dataDir: "", logDir: "", version: "0.2.3" });
+const paths = ref<AppPaths>({ root: "", configPath: "", dataDir: "", logDir: "", version: "0.2.4" });
 const autostart = ref(false);
 const autostartBusy = ref(false);
 const changingDir = ref(false);

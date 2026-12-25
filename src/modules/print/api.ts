@@ -19,6 +19,7 @@ export interface PdfItem {
   mtime: number;
   kind: "pdf" | "ofd" | "xml" | "image";
   printable: boolean;
+  amount: number | null;
 }
 
 export interface PrintFailure {

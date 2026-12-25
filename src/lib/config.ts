@@ -16,6 +16,7 @@ export interface PrintModuleConfig {
   printer: string;
   copies: number;
   duplex: DuplexMode;
+  amountOverrides: Record<string, number>;
 }
 
 export interface AppConfig {
@@ -40,6 +41,7 @@ export const defaultConfig: AppConfig = {
       printer: "",
       copies: 1,
       duplex: "simplex",
+      amountOverrides: {},
     },
   },
 };
@@ -55,6 +57,13 @@ export function mergeConfig(raw: Partial<AppConfig> | null | undefined): AppConf
   base.modules.print.copies = clampCopies(Number(base.modules.print.copies));
   if (!["simplex", "duplexlong", "duplexshort"].includes(base.modules.print.duplex)) {
     base.modules.print.duplex = "simplex";
+  }
+  if (
+    !base.modules.print.amountOverrides ||
+    typeof base.modules.print.amountOverrides !== "object" ||
+    Array.isArray(base.modules.print.amountOverrides)
+  ) {
+    base.modules.print.amountOverrides = {};
   }
   return base;
 }

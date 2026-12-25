@@ -962,8 +962,23 @@ fn unique_target(dir: &Path, base: &str, ext: &str, old_path: &Path, used: &mut 
     }
 }
 
-fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, String> {
-    let root = PathBuf::from(dir);
+pub(crate) fn amount_for_file(app: &AppHandle, path: &Path) -> Option<f64> {
+    let ext = file_ext(path);
+    let info = if ext == "xml" {
+        fs::read_to_string(path).ok().and_then(|text| parse_xml(&text))
+    } else if ext == "ofd" {
+        parse_ofd(path)
+    } else if ext == "pdf" {
+        let dll = find_pdfium(app)?;
+        let text = extract_pdf_text(&dll, path)?;
+        Some(parse_text(&text))
+    } else {
+        None
+    };
+    info.and_then(|value| value.amount.trim().parse::<f64>().ok())
+}
+
+fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, String> {    let root = PathBuf::from(dir);
     if !root.is_dir() {
         return Err(format!("目录不存在或无法访问：{dir}"));
     }

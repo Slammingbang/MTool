@@ -52,6 +52,25 @@ const printableSelectedPages = computed(() =>
     .reduce((sum, file) => sum + (file.pages ?? 0), 0),
 );
 
+function amountOf(file: { path: string; amount?: number | null }): number | null {
+  return store.amountOverrides[file.path] ?? file.amount ?? null;
+}
+
+const amounts = computed(() => {
+  const map: Record<string, number | null> = {};
+  for (const file of store.files) map[file.path] = amountOf(file);
+  return map;
+});
+
+const selectedAmount = computed(() =>
+  store.files
+    .filter((file) => store.selected.includes(file.path))
+    .reduce((sum, file) => sum + (amountOf(file) ?? 0), 0),
+);
+const selectedMissingAmount = computed(
+  () => store.files.filter((file) => store.selected.includes(file.path) && amountOf(file) === null).length,
+);
+
 function errorText(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
@@ -80,11 +99,35 @@ function openPreview(path: string) {
   previewOpen.value = true;
 }
 
+function isPrintInvoice(file: { printable?: boolean; name: string }): boolean {
+  return isPrintableItem(file) && !/个人登机|个人登记|登机凭证|登机牌|行程校验单|滴滴.*行程/.test(file.name);
+}
+
 function selectPrintInvoices() {
-  store.selected = store.files
-    .filter((file) => isPrintableItem(file))
-    .filter((file) => !/个人登机|个人登记|登机凭证|登机牌/.test(file.name))
+  const paths = store.files.filter(isPrintInvoice).map((file) => file.path);
+  store.selected = paths;
+  if (paths.length) {
+    ElMessage.success(`已勾选 ${paths.length} 个打印发票`);
+  } else {
+    ElMessage.info("没有可打印的发票");
+  }
+}
+
+function selectUnprinted() {
+  const statusMap = statuses.value;
+  const paths = store.files
+    .filter(isPrintInvoice)
+    .filter((file) => {
+      const key = statusMap[file.path]?.key ?? "none";
+      return key === "none" || key === "updated" || key === "failed";
+    })
     .map((file) => file.path);
+  store.selected = paths;
+  if (paths.length) {
+    ElMessage.success(`已勾选 ${paths.length} 个未打印文件`);
+  } else {
+    ElMessage.info("没有未打印的文件");
+  }
 }
 
 async function refreshAll() {
@@ -276,20 +319,26 @@ onUnmounted(() => {
           <FileTable
             :files="store.files"
             :selected="store.selected"
+            :amounts="amounts"
             :statuses="statuses"
             :loading="store.loadingFiles"
             @toggle="store.toggle"
             @set-selected="store.setSelected"
             @set-all="store.setAll"
             @preview-file="openPreview"
+            @update-amount="store.setAmount"
           />
         </div>
         <footer class="selection-bar">
           <span class="sel-count">已选 <b>{{ store.selectedCount }}</b> / 共 {{ store.totalCount }}</span>
-          <span class="sel-pages">· 可打印 {{ printableSelectedCount }} 个 · {{ printableSelectedPages }} 页</span>
+          <span class="sel-pages">
+            · 可打印 {{ printableSelectedCount }} 个 · {{ printableSelectedPages }} 页 · 合计 ¥{{ selectedAmount.toFixed(2) }}
+            <span v-if="selectedMissingAmount">（{{ selectedMissingAmount }} 个待填）</span>
+          </span>
           <span class="spacer" />
           <el-button link @click="store.setAll(true)">全选</el-button>
           <el-button size="small" type="primary" plain @click="selectPrintInvoices">选择打印发票</el-button>
+          <el-button size="small" plain @click="selectUnprinted">勾选未打印发票</el-button>
           <el-button link @click="store.invert()">反选</el-button>
           <el-button link @click="store.clearSelection()">清空</el-button>
         </footer>

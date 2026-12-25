@@ -64,7 +64,8 @@ pub fn default_config() -> Value {
                 "lastDir": "",
                 "printer": "",
                 "copies": 1,
-                "duplex": "simplex"
+                "duplex": "simplex",
+                "amountOverrides": {}
             }
         }
     })

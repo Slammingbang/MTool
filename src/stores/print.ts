@@ -31,6 +31,7 @@ interface PrintState {
   printer: string;
   copies: number;
   duplex: DuplexMode;
+  amountOverrides: Record<string, number>;
   loadingFiles: boolean;
   loadingPrinters: boolean;
   printing: boolean;
@@ -55,6 +56,7 @@ export const usePrintStore = defineStore("print", {
     printer: "",
     copies: 1,
     duplex: "simplex",
+    amountOverrides: {},
     loadingFiles: false,
     loadingPrinters: false,
     printing: false,
@@ -158,6 +160,7 @@ export const usePrintStore = defineStore("print", {
       this.dir = cfg.lastDir;
       this.copies = clampCopies(cfg.copies);
       this.duplex = cfg.duplex;
+      this.amountOverrides = { ...(cfg.amountOverrides ?? {}) };
       this.printer = cfg.printer;
       await Promise.all([
         this.refreshPrinters(),
@@ -175,6 +178,7 @@ export const usePrintStore = defineStore("print", {
         printer: this.printer,
         copies: this.copies,
         duplex: this.duplex,
+        amountOverrides: { ...this.amountOverrides },
       };
       app.persist();
     },
@@ -296,6 +300,16 @@ export const usePrintStore = defineStore("print", {
     },
     setDuplex(value: DuplexMode) {
       this.duplex = value;
+      this.persist();
+    },
+    setAmount(path: string, value: number | null) {
+      const next = { ...this.amountOverrides };
+      if (value === null || !Number.isFinite(value) || value < 0) {
+        delete next[path];
+      } else {
+        next[path] = Math.round(value * 100) / 100;
+      }
+      this.amountOverrides = next;
       this.persist();
     },
     onProgress(progress: PrintProgress) {

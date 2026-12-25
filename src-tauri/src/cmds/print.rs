@@ -56,6 +56,7 @@ pub struct PdfItem {
     mtime: u64,
     kind: String,
     printable: bool,
+    amount: Option<f64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -240,7 +241,7 @@ fn page_count(path: &Path) -> Option<u32> {
         .map(|document| document.get_pages().len() as u32)
 }
 
-fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
+fn scan_dir(dir: &str, app: &AppHandle) -> Result<Vec<PdfItem>, String> {
     let root = PathBuf::from(dir);
     if !root.is_dir() {
         return Err(format!("目录不存在或无法访问：{dir}"));
@@ -296,6 +297,7 @@ fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
             mtime,
             kind: kind.to_string(),
             printable: is_pdf || is_ofd,
+            amount: crate::cmds::rename::amount_for_file(app, &path),
         });
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -303,8 +305,8 @@ fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
 }
 
 #[tauri::command]
-pub async fn print_scan_pdfs(dir: String) -> Result<Vec<PdfItem>, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_dir(&dir))
+pub async fn print_scan_pdfs(app: AppHandle, dir: String) -> Result<Vec<PdfItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_dir(&dir, &app))
         .await
         .map_err(|error| format!("扫描任务失败：{error}"))?
 }

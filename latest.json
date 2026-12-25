@@ -1,0 +1,15 @@
+{
+  "version": "0.2.1",
+  "notes": "## 0.2.1 - 2026-12-25\r\n\r\n> 软件内检查更新、下载、静默安装和自动重启。\r\n\r\n### 更新\r\n\r\n- 检查更新改为 Tauri Updater 内置流程，不再打开浏览器下载安装包。\r\n- 发现新版本后可直接在软件内下载，显示下载进度。\r\n- 下载完成自动静默安装并重启应用，不需要手动重新下载。\r\n- 更新包使用 Minisign 签名校验，防止下载内容被篡改。\r\n- 更新清单支持 Gitee 镜像和 GitHub Release 双源。\r\n\r\n### 说明\r\n\r\n- 0.2.0 及更早版本没有内置更新器，需要手动安装一次 0.2.1；之后即可在软件内一键更新。\r\n",
+  "pub_date": "2026-12-25T04:01:57Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEVMQVpGbEFqa2pHZE1SNVRlTm5KeEduWVNNRzNrRG1jMEhrT09UYlJTYlhRYnhjcDVlNVJEdC80QllibXpweENhcnk3b09GZHdPQnMydTVCVTJFbWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcxMjEwCWZpbGU6TVRvb2xfMC4yLjFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4xCkthYW00aVBUNTlGaUNLTnNBMjk1aHVjckQ4ZFlYNGVrZmFMMUUxandPZDhrMlo3b2JxaEZkbFlPOGJOTjJhc0dubERpNHlPUVZOZVBhb3lQajNmNkF3PT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.1-gitee/MTool_0.2.1_x64-setup.exe"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEVMQVpGbEFqa2pHZE1SNVRlTm5KeEduWVNNRzNrRG1jMEhrT09UYlJTYlhRYnhjcDVlNVJEdC80QllibXpweENhcnk3b09GZHdPQnMydTVCVTJFbWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcxMjEwCWZpbGU6TVRvb2xfMC4yLjFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4xCkthYW00aVBUNTlGaUNLTnNBMjk1aHVjckQ4ZFlYNGVrZmFMMUUxandPZDhrMlo3b2JxaEZkbFlPOGJOTjJhc0dubERpNHlPUVZOZVBhb3lQajNmNkF3PT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.1-gitee/MTool_0.2.1_x64-setup.exe"
+    }
+  }
+}

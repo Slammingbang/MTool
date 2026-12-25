@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MTool",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "com.mtool.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -30,9 +30,22 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk0RjZDRUMyQjA3NTUwMUIKUldRYlVIV3d3czcybExHYndXYWlzVzQ5Z0JONWw4bWpTM0lFYlYyazgyYkMxaHlqREd3OGhKMEMK",
+      "endpoints": [
+        "https://gitee.com/xiaobaibo/MTool/raw/update/latest.json",
+        "https://github.com/Slammingbang/MTool/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

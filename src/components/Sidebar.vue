@@ -17,7 +17,6 @@ import {
 import type { Component } from "vue";
 import { activeModules } from "../modules";
 import { useAppStore } from "../stores/app";
-import { GITEE_UPDATE_REPO, GITHUB_UPDATE_REPO } from "../lib/update";
 import UpdateDialog from "./UpdateDialog.vue";
 import AnnouncementDialog from "./AnnouncementDialog.vue";
 
@@ -37,11 +36,9 @@ const iconMap: Record<string, Component> = {
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.2.0");
+const version = ref("0.2.1");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
-const updateRepo = GITHUB_UPDATE_REPO;
-const updateRepoGitee = GITEE_UPDATE_REPO;
 
 function iconOf(name: string): Component {
   return iconMap[name] ?? MenuIcon;
@@ -113,12 +110,7 @@ onMounted(async () => {
       <div v-show="!collapsed" class="side-version">v{{ version }}</div>
     </div>
 
-    <UpdateDialog
-      v-model="updateOpen"
-      :current-version="version"
-      :repo="updateRepo"
-      :gitee-repo="updateRepoGitee"
-    />
+    <UpdateDialog v-model="updateOpen" :current-version="version" />
     <AnnouncementDialog v-model="announcementOpen" :current-version="version" />
   </aside>
 </template>

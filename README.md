@@ -82,7 +82,7 @@ pnpm build
 
 脚本会同步源码、构建 NSIS 安装包，并复制到 `release` 目录。安装包文件名跟随 `package.json` 中的版本号。
 
-当前版本：`0.2.0`。
+当前版本：`0.2.1`。
 
 ## 目录结构
 
@@ -123,7 +123,8 @@ pnpm build
 - 版本更新记录统一写在 `CHANGELOG.md`。
 - 应用内「公告」直接读取 `CHANGELOG.md`，展示当前版本和过往更新记录，离线可用。
 - 发布前先更新 `CHANGELOG.md` 和版本号，再提交、打 tag 并发布 Release。
-- 「检查更新」优先读取 Gitee Release，失败后回退 GitHub Release。
+- 「检查更新」使用 Tauri Updater：读取 Gitee 的 `update/latest.json`，失败后回退 GitHub Release。
+- 更新包使用 Minisign 签名校验，下载完成后在软件内静默安装并重启。
 
 ## 相关文档
 

@@ -1,60 +1,79 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
 import { ElMessage } from "element-plus";
-import { Link, Refresh, WarningFilled } from "@element-plus/icons-vue";
-import { checkUpdate, type UpdateInfo } from "../lib/update";
+import { Download, Refresh, WarningFilled } from "@element-plus/icons-vue";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 
 const props = defineProps<{
   modelValue: boolean;
   currentVersion: string;
-  repo: string;
-  giteeRepo: string;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
 }>();
 
-const loading = ref(false);
-const info = ref<UpdateInfo | null>(null);
+const checking = ref(false);
+const installing = ref(false);
+const info = ref<Update | null>(null);
 const error = ref("");
+const downloaded = ref(0);
+const total = ref<number | undefined>(undefined);
 
-const downloadAsset = computed(() =>
-  info.value?.release.assets?.find((asset) => /\.exe$/i.test(asset.name)),
-);
+const percent = computed(() => {
+  if (!total.value) return 0;
+  return Math.min(100, Math.round((downloaded.value / total.value) * 100));
+});
+
+const downloadedText = computed(() => {
+  const mb = (downloaded.value / 1024 / 1024).toFixed(1);
+  return total.value ? `${mb} / ${(total.value / 1024 / 1024).toFixed(1)} MB` : `${mb} MB`;
+});
+
+function errorText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return value.message;
+  return String(value ?? "未知错误");
+}
 
 async function runCheck() {
-  loading.value = true;
+  if (checking.value || installing.value) return;
+  checking.value = true;
   error.value = "";
   info.value = null;
+  downloaded.value = 0;
+  total.value = undefined;
   try {
-    info.value = await checkUpdate(props.repo, props.giteeRepo, props.currentVersion);
+    info.value = await check({ timeout: 30000 });
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
+    error.value = errorText(reason);
   } finally {
-    loading.value = false;
+    checking.value = false;
   }
 }
 
-async function openRelease() {
-  if (!info.value?.release.html_url) return;
+async function installUpdate() {
+  const update = info.value;
+  if (!update || installing.value) return;
+  installing.value = true;
+  downloaded.value = 0;
+  total.value = undefined;
   try {
-    await invoke("app_open_url", { url: info.value.release.html_url });
+    await update.downloadAndInstall(
+      (event) => {
+        if (event.event === "Started") {
+          total.value = event.data.contentLength;
+        } else if (event.event === "Progress") {
+          downloaded.value += event.data.chunkLength;
+        } else if (event.event === "Finished") {
+          downloaded.value = total.value ?? downloaded.value;
+        }
+      },
+      { restartAfterInstall: true },
+    );
   } catch (reason) {
-    ElMessage.error(`打开发布页失败：${String(reason)}`);
-  }
-}
-
-async function downloadRelease() {
-  if (!downloadAsset.value) {
-    await openRelease();
-    return;
-  }
-  try {
-    await invoke("app_open_url", { url: downloadAsset.value.browser_download_url });
-  } catch (reason) {
-    ElMessage.error(`打开下载链接失败：${String(reason)}`);
+    installing.value = false;
+    ElMessage.error(`更新失败：${errorText(reason)}`);
   }
 }
 
@@ -70,55 +89,73 @@ watch(
   <el-dialog
     :model-value="modelValue"
     title="检查更新"
-    width="560px"
+    width="580px"
     align-center
-    @update:model-value="(value: boolean) => emit('update:modelValue', value)"
+    :close-on-click-modal="!installing"
+    :close-on-press-escape="!installing"
+    :show-close="!installing"
+    @update:model-value="(value: boolean) => !installing && emit('update:modelValue', value)"
   >
     <div class="update-body">
       <div class="version-row">
         <span class="version-label">当前版本</span>
         <span class="version-value mono">v{{ currentVersion }}</span>
       </div>
-      <div v-if="loading" class="checking">
+
+      <div v-if="checking" class="checking">
         <el-icon class="spin" :size="18"><Refresh /></el-icon>
-        <span>正在从 GitHub 检查更新…</span>
+        <span>正在检查更新…</span>
       </div>
 
       <template v-else-if="info">
         <div class="version-row">
           <span class="version-label">最新版本</span>
-          <span class="version-value mono">v{{ info.latestVersion }}</span>
+          <span class="version-value mono">v{{ info.version }}</span>
         </div>
-        <div class="result-banner" :class="{ available: info.hasUpdate }">
-          <el-icon :size="18"><Link v-if="info.hasUpdate" /><WarningFilled v-else /></el-icon>
-          <span v-if="info.hasUpdate">发现新版本，可下载更新。</span>
-          <span v-else>当前已经是最新版本。</span>
-          <span class="result-source">来源：{{ info.source === "gitee" ? "Gitee 镜像" : "GitHub" }}</span>
+        <div class="result-banner available">
+          <el-icon :size="18"><Download /></el-icon>
+          <span>发现新版本，可以直接在软件内更新。</span>
         </div>
-        <div v-if="info.release.body" class="release-notes">
-          <div class="notes-title">{{ info.release.name || info.release.tag_name }}</div>
-          <div class="notes-body">{{ info.release.body }}</div>
+        <div v-if="info.body" class="release-notes">
+          <div class="notes-title">更新内容</div>
+          <div class="notes-body">{{ info.body }}</div>
         </div>
-        <div v-if="info.hasUpdate" class="release-actions">
-          <el-button v-if="downloadAsset" type="primary" :icon="Link" @click="downloadRelease">
-            下载安装包
-          </el-button>
-          <el-button v-else type="primary" :icon="Link" @click="openRelease">打开发布页</el-button>
+
+        <div v-if="installing" class="progress-box">
+          <div class="progress-head">
+            <span>正在下载更新</span>
+            <span class="mono">{{ percent }}% · {{ downloadedText }}</span>
+          </div>
+          <el-progress :percentage="percent" :stroke-width="8" :show-text="false" />
+          <p class="progress-hint">下载完成后会自动安装并重启，请不要关闭软件。</p>
         </div>
       </template>
+
+      <div v-else-if="!error" class="result-banner">
+        <el-icon :size="18"><WarningFilled /></el-icon>
+        <span>当前已经是最新版本。</span>
+      </div>
 
       <div v-else class="error-box">
         <el-icon :size="18"><WarningFilled /></el-icon>
         <div>
           <p>{{ error || "检查更新失败" }}</p>
-          <p class="error-hint">检查更新需要在设置中配置 GitHub 仓库，并确保仓库已发布 Release。</p>
+          <p class="error-hint">请检查网络，或稍后重新检查。</p>
         </div>
       </div>
     </div>
 
     <template #footer>
-      <el-button :loading="loading" :icon="Refresh" @click="runCheck">重新检查</el-button>
-      <el-button type="primary" @click="emit('update:modelValue', false)">关闭</el-button>
+      <el-button v-if="!installing" :loading="checking" :icon="Refresh" @click="runCheck">重新检查</el-button>
+      <el-button
+        v-if="info && !installing"
+        type="primary"
+        :icon="Download"
+        @click="installUpdate"
+      >
+        立即更新
+      </el-button>
+      <el-button v-if="!installing" type="primary" plain @click="emit('update:modelValue', false)">关闭</el-button>
     </template>
   </el-dialog>
 </template>
@@ -134,20 +171,24 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  gap: 12px;
+}
+
+.version-label {
+  font-size: 12.5px;
   color: var(--text-dim);
 }
 
 .version-value {
-  color: var(--text);
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 650;
 }
 
 .checking {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 18px 12px;
+  gap: 8px;
+  padding: 18px 0;
   color: var(--text-dim);
   font-size: 13px;
 }
@@ -167,21 +208,17 @@ watch(
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 9px;
-  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  border: 1px solid var(--line);
   color: var(--text-dim);
-  background: var(--bg);
+  font-size: 12.5px;
 }
 
 .result-banner.available {
   color: var(--accent);
   background: var(--accent-weak);
-}
-
-.result-source {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-faint);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
 }
 
 .release-notes {
@@ -191,35 +228,53 @@ watch(
 }
 
 .notes-title {
-  padding: 9px 12px;
+  padding: 8px 12px;
   font-size: 12.5px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--line);
+  font-weight: 650;
   background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  border-bottom: 1px solid var(--line);
 }
 
 .notes-body {
-  max-height: 230px;
-  overflow: auto;
   padding: 10px 12px;
-  font-size: 12px;
-  line-height: 1.7;
+  max-height: 220px;
+  overflow: auto;
   color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.75;
   white-space: pre-wrap;
 }
 
-.release-actions {
+.progress-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+}
+
+.progress-head {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.progress-hint {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
 }
 
 .error-box {
   display: flex;
+  align-items: flex-start;
   gap: 9px;
   padding: 12px;
-  border-radius: 9px;
-  color: var(--danger);
+  border-radius: var(--radius-sm);
   background: var(--danger-weak);
+  color: var(--danger);
   font-size: 12.5px;
 }
 
@@ -229,7 +284,7 @@ watch(
 
 .error-hint {
   margin-top: 5px !important;
-  color: var(--text-faint);
+  color: var(--text-dim);
   font-size: 11.5px;
 }
 </style>

@@ -10,7 +10,7 @@ export interface ToolModule {
 export const modules: ToolModule[] = [
   {
     id: "print",
-    name: "打印",
+    name: "打印中心",
     icon: "Printer",
     order: 10,
     component: () => import("./print/PrintView.vue"),

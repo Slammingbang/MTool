@@ -7,7 +7,6 @@ import { formatBytes, formatTime } from "../../../lib/format";
 const props = defineProps<{
   files: PdfItem[];
   selected: string[];
-  excluded: string[];
   statuses: Record<string, FileStatusInfo>;
   loading?: boolean;
 }>();
@@ -16,10 +15,10 @@ const emit = defineEmits<{
   toggle: [path: string];
   setSelected: [path: string, value: boolean];
   setAll: [value: boolean];
-  openFile: [path: string];
+  previewFile: [path: string];
 }>();
 
-const selectable = computed(() => props.files.filter((file) => !props.excluded.includes(file.name)));
+const selectable = computed(() => props.files);
 const checkedCount = computed(
   () => selectable.value.filter((file) => props.selected.includes(file.path)).length,
 );
@@ -32,7 +31,6 @@ const indeterminate = computed(
 
 function rowClass({ row }: { row: PdfItem }): string {
   const classes: string[] = [];
-  if (props.excluded.includes(row.name)) classes.push("row-excluded");
   if (props.statuses[row.path]?.key === "failed") classes.push("row-failed");
   return classes.join(" ");
 }
@@ -68,7 +66,9 @@ function rowClass({ row }: { row: PdfItem }): string {
       <template #default="{ row }">
         <div class="file-cell">
           <span class="file-icon"><el-icon :size="15"><Document /></el-icon></span>
-          <span class="file-name" :title="row.path">{{ row.name }}</span>
+          <button type="button" class="file-name name-link" :title="row.path" @click.stop="emit('previewFile', row.path)">
+            {{ row.name }}
+          </button>
         </div>
       </template>
     </el-table-column>
@@ -101,23 +101,11 @@ function rowClass({ row }: { row: PdfItem }): string {
         <span v-else class="muted">—</span>
       </template>
     </el-table-column>
-    <el-table-column label="操作" width="70" align="center">
-      <template #default="{ row }">
-        <el-button
-          link
-          type="primary"
-          size="small"
-          @click.stop="emit('openFile', row.path)"
-        >
-          打开
-        </el-button>
-      </template>
-    </el-table-column>
     <template #empty>
       <div class="table-empty">
         <el-icon :size="34"><Document /></el-icon>
-        <p>这个文件夹里没有 PDF 文件</p>
-        <span class="faint">换一个文件夹试试，或把 PDF 放进该目录后重新扫描</span>
+        <p>这个文件夹里没有可管理的文件</p>
+        <span class="faint">支持 PDF、OFD、XML、JPG、JPEG、PNG；换一个文件夹试试</span>
       </div>
     </template>
   </el-table>
@@ -143,17 +131,22 @@ function rowClass({ row }: { row: PdfItem }): string {
 }
 
 .file-name {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 
-:deep(.row-excluded) {
-  opacity: 0.45;
-}
-
-:deep(.row-excluded:hover) {
-  opacity: 0.7;
+.file-name:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 :deep(.row-failed td) {

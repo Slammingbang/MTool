@@ -37,7 +37,7 @@ const iconMap: Record<string, Component> = {
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.1.0");
+const version = ref("0.2.0");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
 const updateRepo = GITHUB_UPDATE_REPO;
@@ -119,11 +119,7 @@ onMounted(async () => {
       :repo="updateRepo"
       :gitee-repo="updateRepoGitee"
     />
-    <AnnouncementDialog
-      v-model="announcementOpen"
-      :repo="updateRepo"
-      :gitee-repo="updateRepoGitee"
-    />
+    <AnnouncementDialog v-model="announcementOpen" :current-version="version" />
   </aside>
 </template>
 

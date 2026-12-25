@@ -17,6 +17,8 @@ export interface PdfItem {
   size: number;
   pages: number | null;
   mtime: number;
+  kind: "pdf" | "ofd" | "xml" | "image";
+  printable: boolean;
 }
 
 export interface PrintFailure {
@@ -76,7 +78,7 @@ export interface QueueJob {
 export type FileStatusType = "info" | "primary" | "danger" | "warning" | "success";
 
 export interface FileStatusInfo {
-  key: "none" | "submitted" | "failed" | "printing" | "updated" | "excluded" | "queued";
+  key: "none" | "submitted" | "failed" | "printing" | "updated" | "queued" | "preview";
   text: string;
   type: FileStatusType;
 }
@@ -101,8 +103,51 @@ export const printListQueue = (printer: string) =>
 export const printClearQueue = (printer: string) =>
   invoke<number>("print_clear_queue", { printer });
 
+export interface RenameItem {
+  oldPath: string;
+  oldName: string;
+  newName: string;
+  kind: string;
+  detail: string;
+  status: "ready" | "ocr" | "same" | "duplicate" | "manual";
+  isImage: boolean;
+  mtime: number;
+}
+
+export interface RenameApplyItem {
+  oldPath: string;
+  newName: string;
+}
+
+export interface RenameFailure {
+  path: string;
+  name: string;
+  reason: string;
+}
+
+export interface RenameResult {
+  ok: string[];
+  failed: RenameFailure[];
+}
+
+export interface PreviewData {
+  kind: "pdf" | "image" | "text";
+  name: string;
+  dataUrl: string | null;
+  text: string | null;
+}
+
+export const renameScan = (dir: string) => invoke<RenameItem[]>("rename_scan", { dir });
+
+export const renameApply = (items: RenameApplyItem[]) =>
+  invoke<RenameResult>("rename_apply", { items });
+
+export const previewFile = (path: string) => invoke<PreviewData>("preview_file", { path });
+
 export function onPrintProgress(handler: (progress: PrintProgress) => void): Promise<UnlistenFn> {
   return listen<PrintProgress>("print-progress", (event) => handler(event.payload));
-}export function isDirectory(path: string): Promise<boolean> {
+}
+
+export function isDirectory(path: string): Promise<boolean> {
   return invoke<boolean>("app_is_dir", { path });
 }

@@ -7,3 +7,5 @@ src-tauri/gen
 .DS_Store
 .ptc-repl*
 src-tauri/bin/SumatraPDF-settings.txt
+tmp/
+测试目录/

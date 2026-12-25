@@ -107,6 +107,9 @@ fn main() {
             cmds::print::print_clear_history,
             cmds::print::print_list_queue,
             cmds::print::print_clear_queue,
+            cmds::rename::rename_scan,
+            cmds::rename::rename_apply,
+            cmds::rename::preview_file,
         ])
         .run(tauri::generate_context!())
         .expect("启动个人工具箱失败");

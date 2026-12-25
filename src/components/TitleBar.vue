@@ -53,7 +53,9 @@ onUnmounted(() => unlisten?.());
   <header class="titlebar" data-tauri-drag-region @dblclick="toggleMaximize">
     <div class="tb-brand" data-tauri-drag-region>
       <span class="tb-logo" data-tauri-drag-region>
-        <span class="tb-logo-inner" />
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 20V5l7 8 7-8v15" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
       </span>
       <span class="tb-name" data-tauri-drag-region>个人工具箱</span>
       <template v-if="moduleName">
@@ -111,11 +113,10 @@ onUnmounted(() => unlisten?.());
   box-shadow: 0 1px 3px rgba(47, 111, 237, 0.45);
 }
 
-.tb-logo-inner {
-  width: 7px;
-  height: 7px;
-  border-radius: 2.5px;
-  background: #fff;
+.tb-logo svg {
+  width: 12px;
+  height: 12px;
+  display: block;
 }
 
 .tb-name {

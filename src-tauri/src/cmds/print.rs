@@ -54,6 +54,8 @@ pub struct PdfItem {
     size: u64,
     pages: Option<u32>,
     mtime: u64,
+    kind: String,
+    printable: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -250,14 +252,28 @@ fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
         if !path.is_file() {
             continue;
         }
-        let is_pdf = path
+        let extension = path
             .extension()
             .and_then(OsStr::to_str)
-            .map(|extension| extension.eq_ignore_ascii_case("pdf"))
-            .unwrap_or(false);
-        if !is_pdf {
+            .unwrap_or_default()
+            .to_lowercase();
+        if !matches!(
+            extension.as_str(),
+            "pdf" | "ofd" | "xml" | "jpg" | "jpeg" | "png"
+        ) {
             continue;
         }
+        let is_pdf = extension == "pdf";
+        let is_ofd = extension == "ofd";
+        let kind = if is_pdf {
+            "pdf"
+        } else if is_ofd {
+            "ofd"
+        } else if extension == "xml" {
+            "xml"
+        } else {
+            "image"
+        };
         let Ok(metadata) = entry.metadata() else {
             continue;
         };
@@ -276,8 +292,10 @@ fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
             name,
             path: path.to_string_lossy().to_string(),
             size: metadata.len(),
-            pages: page_count(&path),
+            pages: if is_pdf { page_count(&path) } else { None },
             mtime,
+            kind: kind.to_string(),
+            printable: is_pdf || is_ofd,
         });
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -313,6 +331,42 @@ fn find_sumatra(app: &AppHandle) -> Option<PathBuf> {
         return Some(dev_candidate);
     }
     None
+}
+
+fn find_wps() -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        roots.push(PathBuf::from(local).join("Kingsoft").join("WPS Office"));
+    }
+    if let Ok(program_files) = std::env::var("PROGRAMFILES") {
+        roots.push(PathBuf::from(program_files).join("Kingsoft").join("WPS Office"));
+    }
+    roots.push(PathBuf::from("D:\\tool\\WPS Office"));
+    for root in roots {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let candidate = entry.path().join("office6").join("wps.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn print_with_wps(exe: &Path, file: &str) -> Result<(), String> {
+    let status = Command::new(exe)
+        .args(["/x", "/p", file])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|error| format!("启动 WPS 打印失败：{error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("WPS 打印 OFD 失败，退出码：{:?}", status.code()))
+    }
 }
 
 #[tauri::command]
@@ -755,8 +809,28 @@ pub async fn print_files(
             }),
         );
 
+        let is_ofd = Path::new(path)
+            .extension()
+            .and_then(OsStr::to_str)
+            .map(|extension| extension.eq_ignore_ascii_case("ofd"))
+            .unwrap_or(false);
         let result = if !Path::new(path).is_file() {
             Err("文件不存在或已被移动".to_string())
+        } else if is_ofd {
+            match find_wps() {
+                Some(exe) => {
+                    let file = path.clone();
+                    match tauri::async_runtime::spawn_blocking(move || {
+                        print_with_wps(&exe, &file)
+                    })
+                    .await
+                    {
+                        Ok(result) => result,
+                        Err(error) => Err(format!("OFD 打印任务失败：{error}")),
+                    }
+                }
+                None => Err("找不到 WPS，无法打印 OFD 文件".to_string()),
+            }
         } else if let Some(exe) = &sumatra {
             let exe = exe.clone();
             let file = path.clone();

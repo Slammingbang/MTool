@@ -27,7 +27,6 @@ interface PrintState {
   dir: string;
   files: PdfItem[];
   selected: string[];
-  excluded: string[];
   printers: PrinterInfo[];
   printer: string;
   copies: number;
@@ -52,7 +51,6 @@ export const usePrintStore = defineStore("print", {
     dir: "",
     files: [],
     selected: [],
-    excluded: [],
     printers: [],
     printer: "",
     copies: 1,
@@ -73,11 +71,13 @@ export const usePrintStore = defineStore("print", {
   }),
   getters: {
     selectedCount: (state) => state.selected.length,
+    printableSelectedCount: (state) =>
+      state.files.filter((f) => f.printable && state.selected.includes(f.path)).length,
     totalCount: (state) => state.files.length,
     selectedItems: (state) => state.files.filter((f) => state.selected.includes(f.path)),
     selectedPages: (state) =>
       state.files
-        .filter((f) => state.selected.includes(f.path))
+        .filter((f) => f.printable && state.selected.includes(f.path))
         .reduce((sum, f) => sum + (f.pages ?? 0), 0),
     currentPrinter(state): PrinterInfo | undefined {
       return state.printers.find((p) => p.name === state.printer);
@@ -101,8 +101,8 @@ export const usePrintStore = defineStore("print", {
         }
       }
       for (const file of state.files) {
-        if (state.excluded.includes(file.name)) {
-          result[file.path] = { key: "excluded", text: "不打印", type: "info" };
+        if (!file.printable) {
+          result[file.path] = { key: "preview", text: "仅预览", type: "info" };
           continue;
         }
         if (
@@ -156,7 +156,6 @@ export const usePrintStore = defineStore("print", {
       await app.init();
       const cfg = app.config.modules.print;
       this.dir = cfg.lastDir;
-      this.excluded = [...cfg.excludedFiles];
       this.copies = clampCopies(cfg.copies);
       this.duplex = cfg.duplex;
       this.printer = cfg.printer;
@@ -173,7 +172,6 @@ export const usePrintStore = defineStore("print", {
       const app = useAppStore();
       app.config.modules.print = {
         lastDir: this.dir,
-        excludedFiles: [...this.excluded],
         printer: this.printer,
         copies: this.copies,
         duplex: this.duplex,
@@ -242,7 +240,7 @@ export const usePrintStore = defineStore("print", {
       const picked = await open({
         directory: true,
         multiple: false,
-        title: "选择 PDF 所在文件夹",
+        title: "选择发票所在文件夹",
         defaultPath: this.dir || undefined,
       });
       if (typeof picked === "string" && picked) {
@@ -260,8 +258,7 @@ export const usePrintStore = defineStore("print", {
       this.loadingFiles = true;
       try {
         this.files = await printScanPdfs(this.dir);
-        const excluded = new Set(this.excluded);
-        this.selected = this.files.filter((f) => !excluded.has(f.name)).map((f) => f.path);
+        this.selected = this.files.map((f) => f.path);
         this.failures = [];
       } finally {
         this.loadingFiles = false;
@@ -278,39 +275,14 @@ export const usePrintStore = defineStore("print", {
       if (!value && index >= 0) this.selected.splice(index, 1);
     },
     setAll(value: boolean) {
-      if (value) {
-        const excluded = new Set(this.excluded);
-        this.selected = this.files.filter((f) => !excluded.has(f.name)).map((f) => f.path);
-      } else {
-        this.selected = [];
-      }
+      this.selected = value ? this.files.map((f) => f.path) : [];
     },
     invert() {
-      const excluded = new Set(this.excluded);
       const selected = new Set(this.selected);
-      this.selected = this.files
-        .filter((f) => !excluded.has(f.name) && !selected.has(f.path))
-        .map((f) => f.path);
+      this.selected = this.files.filter((f) => !selected.has(f.path)).map((f) => f.path);
     },
     clearSelection() {
       this.selected = [];
-    },
-    isExcluded(name: string): boolean {
-      return this.excluded.includes(name);
-    },
-    addExcluded(name: string) {
-      const trimmed = name.trim();
-      if (!trimmed || this.excluded.includes(trimmed)) return;
-      this.excluded.push(trimmed);
-      this.selected = this.selected.filter((path) => {
-        const file = this.files.find((f) => f.path === path);
-        return file ? file.name !== trimmed : true;
-      });
-      this.persist();
-    },
-    removeExcluded(name: string) {
-      this.excluded = this.excluded.filter((item) => item !== name);
-      this.persist();
     },
     setPrinter(name: string) {
       this.printer = name;
@@ -336,7 +308,10 @@ export const usePrintStore = defineStore("print", {
       }
     },
     async print(paths?: string[]) {
-      const targets = paths ?? this.selected;
+      const requested = paths ?? this.selected;
+      const targets = requested.filter((path) =>
+        this.files.some((file) => file.path === path && file.printable),
+      );
       if (!targets.length || this.printing) return null;
       if (!this.printer) {
         throw new Error("没有可用的打印机");

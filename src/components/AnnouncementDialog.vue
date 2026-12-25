@@ -1,57 +1,27 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
-import { Bell, Link } from "@element-plus/icons-vue";
-import { invoke } from "@tauri-apps/api/core";
-import { localAnnouncements } from "../lib/announcements";
-import { fetchLatestReleaseFromAny, type GitHubRelease } from "../lib/update";
+import { computed, ref, watch } from "vue";
+import { Bell } from "@element-plus/icons-vue";
+import { announcementReleases } from "../lib/announcements";
+import { normalizeVersion } from "../lib/update";
 
 const props = defineProps<{
   modelValue: boolean;
-  repo: string;
-  giteeRepo: string;
+  currentVersion: string;
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
 }>();
 
-const loading = ref(false);
-const release = ref<GitHubRelease | null>(null);
-const error = ref("");
-
-async function load() {
-  loading.value = true;
-  error.value = "";
-  release.value = null;
-  try {
-    const result = await fetchLatestReleaseFromAny(props.repo, props.giteeRepo);
-    release.value = result.release;
-  } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : String(reason);
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function openRelease() {
-  if (!release.value?.html_url) return;
-  try {
-    await invoke("app_open_url", { url: release.value.html_url });
-  } catch {
-    /* ignore */
-  }
-}
-
-function formatDate(value?: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
+const expanded = ref<string[]>([]);
+const current = computed(() => normalizeVersion(props.currentVersion));
 
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) void load();
+    if (open) {
+      expanded.value = announcementReleases[0] ? [announcementReleases[0].version] : [];
+    }
   },
 );
 </script>
@@ -60,40 +30,45 @@ watch(
   <el-dialog
     :model-value="modelValue"
     title="公告"
-    width="600px"
+    width="680px"
     align-center
+    class="announcement-dialog"
     @update:model-value="(value: boolean) => emit('update:modelValue', value)"
   >
     <div class="announcement-body">
-      <div v-if="loading" class="announcement-loading">正在读取最新公告…</div>
-
-      <template v-else-if="release">
-        <div class="announcement-head">
-          <span class="announcement-icon"><el-icon :size="16"><Bell /></el-icon></span>
-          <div class="announcement-title">
-            <b>{{ release.name || release.tag_name }}</b>
-            <span v-if="release.published_at">{{ formatDate(release.published_at) }}</span>
-          </div>
-          <el-button link type="primary" :icon="Link" @click="openRelease">打开发布页</el-button>
+      <div class="announcement-intro">
+        <span class="announcement-icon"><el-icon :size="18"><Bell /></el-icon></span>
+        <div class="announcement-intro-text">
+          <b>版本更新记录</b>
+          <p>内容来自项目根目录 CHANGELOG.md，按版本倒序展示，离线也能查看。</p>
         </div>
-        <div class="announcement-content">{{ release.body || "该版本没有填写更新说明。" }}</div>
-      </template>
+        <span class="current-version mono">当前 v{{ current }}</span>
+      </div>
 
-      <template v-else>
-        <div v-if="error" class="announcement-offline">
-          {{ repo ? `GitHub 公告暂时不可用：${error}` : "还没有配置 GitHub 仓库，下面显示内置公告。" }}
-        </div>
-        <div v-for="item in localAnnouncements" :key="item.version" class="announcement-item">
-          <div class="announcement-head">
-            <span class="announcement-icon"><el-icon :size="16"><Bell /></el-icon></span>
-            <div class="announcement-title">
-              <b>{{ item.title }}</b>
-              <span>v{{ item.version }} · {{ item.date }}</span>
+      <el-empty v-if="!announcementReleases.length" description="还没有更新记录" :image-size="72" />
+
+      <el-collapse v-else v-model="expanded" class="release-list">
+        <el-collapse-item v-for="(item, index) in announcementReleases" :key="item.version" :name="item.version">
+          <template #title>
+            <div class="release-head">
+              <span class="release-version">v{{ item.version }}</span>
+              <span v-if="item.date" class="release-date">{{ item.date }}</span>
+              <el-tag v-if="index === 0" size="small" type="success" effect="plain">最新</el-tag>
+              <el-tag v-if="item.version === current" size="small" type="info" effect="plain">当前版本</el-tag>
+              <span v-if="item.summary" class="release-summary">{{ item.summary }}</span>
             </div>
+          </template>
+
+          <div class="release-body">
+            <section v-for="section in item.sections" :key="section.title" class="release-section">
+              <h4>{{ section.title }}</h4>
+              <ul>
+                <li v-for="line in section.items" :key="line">{{ line }}</li>
+              </ul>
+            </section>
           </div>
-          <div class="announcement-content">{{ item.content }}</div>
-        </div>
-      </template>
+        </el-collapse-item>
+      </el-collapse>
     </div>
 
     <template #footer>
@@ -104,73 +79,133 @@ watch(
 
 <style scoped>
 .announcement-body {
-  min-height: 100px;
+  min-height: 120px;
 }
 
-.announcement-loading {
-  padding: 20px 0;
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.announcement-item + .announcement-item {
-  border-top: 1px solid var(--line);
-  margin-top: 14px;
-  padding-top: 14px;
-}
-
-.announcement-head {
+.announcement-intro {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 11px;
+  padding: 2px 2px 14px;
 }
 
 .announcement-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   color: var(--accent);
   background: var(--accent-weak);
 }
 
-.announcement-title {
+.announcement-intro-text {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  min-width: 0;
 }
 
-.announcement-title b {
+.announcement-intro-text b {
   font-size: 13.5px;
 }
 
-.announcement-title span {
+.announcement-intro-text p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+.current-version {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.release-list {
+  max-height: 60vh;
+  overflow: auto;
+  padding-right: 6px;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+
+.release-list :deep(.el-collapse-item__header) {
+  height: auto;
+  min-height: 46px;
+  padding: 8px 2px;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+}
+
+.release-list :deep(.el-collapse-item__wrap) {
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+}
+
+.release-list :deep(.el-collapse-item__content) {
+  padding: 0 0 14px;
+}
+
+.release-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.release-version {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.release-date {
   font-size: 11.5px;
   color: var(--text-faint);
 }
 
-.announcement-content {
-  margin-top: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+.release-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.release-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 4px 0;
+}
+
+.release-section h4 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.release-section ul {
+  margin: 0;
+  padding-left: 18px;
   color: var(--text-dim);
   font-size: 12.5px;
   line-height: 1.8;
-  white-space: pre-wrap;
-  max-height: 340px;
-  overflow: auto;
 }
 
-.announcement-offline {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  color: var(--warn);
-  background: var(--warn-weak);
-  font-size: 11.5px;
+.release-section li + li {
+  margin-top: 2px;
+}
+
+.release-section li::marker {
+  color: var(--accent);
 }
 </style>

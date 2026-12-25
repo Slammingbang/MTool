@@ -13,7 +13,6 @@ export interface UiConfig {
 
 export interface PrintModuleConfig {
   lastDir: string;
-  excludedFiles: string[];
   printer: string;
   copies: number;
   duplex: DuplexMode;
@@ -38,7 +37,6 @@ export const defaultConfig: AppConfig = {
   modules: {
     print: {
       lastDir: "",
-      excludedFiles: [],
       printer: "",
       copies: 1,
       duplex: "simplex",
@@ -54,7 +52,6 @@ export function mergeConfig(raw: Partial<AppConfig> | null | undefined): AppConf
   base.ui.logRetentionDays = clampDays(Number(base.ui.logRetentionDays));
   const print = (raw.modules?.print ?? {}) as Partial<PrintModuleConfig>;
   base.modules.print = { ...base.modules.print, ...print };
-  if (!Array.isArray(base.modules.print.excludedFiles)) base.modules.print.excludedFiles = [];
   base.modules.print.copies = clampCopies(Number(base.modules.print.copies));
   if (!["simplex", "duplexlong", "duplexshort"].includes(base.modules.print.duplex)) {
     base.modules.print.duplex = "simplex";

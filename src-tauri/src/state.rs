@@ -62,7 +62,6 @@ pub fn default_config() -> Value {
         "modules": {
             "print": {
                 "lastDir": "",
-                "excludedFiles": [],
                 "printer": "",
                 "copies": 1,
                 "duplex": "simplex"

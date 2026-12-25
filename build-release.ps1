@@ -19,11 +19,13 @@ Push-Location $buildDir
 try {
     pnpm install --prefer-offline
     pnpm tauri build
-    $installer = Join-Path $targetDir "release\bundle\nsis\MTool_0.1.0_x64-setup.exe"
+    $version = (Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json).version
+    $installerName = "MTool_${version}_x64-setup.exe"
+    $installer = Join-Path $targetDir "release\bundle\nsis\$installerName"
     $releaseDir = Join-Path $root "release"
     New-Item -ItemType Directory -Force $releaseDir | Out-Null
-    Copy-Item $installer (Join-Path $releaseDir "MTool_0.1.0_x64-setup.exe") -Force
-    Write-Host "安装包已生成：$releaseDir\MTool_0.1.0_x64-setup.exe"
+    Copy-Item $installer (Join-Path $releaseDir $installerName) -Force
+    Write-Host "安装包已生成：$releaseDir\$installerName"
 }
 finally {
     Pop-Location

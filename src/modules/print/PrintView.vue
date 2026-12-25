@@ -2,16 +2,17 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
-import { Document, FolderOpened, Refresh, UploadFilled, WarningFilled, Delete } from "@element-plus/icons-vue";
+import { Document, FolderOpened, MagicStick, Refresh, UploadFilled, WarningFilled, Delete } from "@element-plus/icons-vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import PageHeader from "../../components/PageHeader.vue";
 import FileTable from "./components/FileTable.vue";
 import PrintBar from "./components/PrintBar.vue";
-import ExcludeDialog from "./components/ExcludeDialog.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
 import HistoryDialog from "./components/HistoryDialog.vue";
 import QueueClearDialog from "./components/QueueClearDialog.vue";
+import RenameDialog from "./components/RenameDialog.vue";
+import PreviewDialog from "./components/PreviewDialog.vue";
 import { usePrintStore } from "../../stores/print";
 import { isTauriRuntime } from "../../lib/tauri";
 import { isDirectory, onPrintProgress } from "./api";
@@ -19,9 +20,11 @@ import type { DuplexMode } from "../../lib/config";
 
 const store = usePrintStore();
 const confirmOpen = ref(false);
-const excludeOpen = ref(false);
 const historyOpen = ref(false);
 const queueClearOpen = ref(false);
+const renameOpen = ref(false);
+const previewOpen = ref(false);
+const previewPath = ref("");
 const dragActive = ref(false);
 
 let unlistenProgress: UnlistenFn | undefined;
@@ -36,6 +39,18 @@ const duplexLabels: Record<DuplexMode, string> = {
 
 const duplexLabel = computed(() => duplexLabels[store.duplex]);
 const statuses = computed(() => store.fileStatuses);
+function isPrintableItem(file: { printable?: boolean; name: string }): boolean {
+  return file.printable ?? /\.(pdf|ofd)$/i.test(file.name);
+}
+
+const printableSelectedCount = computed(
+  () => store.files.filter((file) => isPrintableItem(file) && store.selected.includes(file.path)).length,
+);
+const printableSelectedPages = computed(() =>
+  store.files
+    .filter((file) => isPrintableItem(file) && store.selected.includes(file.path))
+    .reduce((sum, file) => sum + (file.pages ?? 0), 0),
+);
 
 function errorText(error: unknown): string {
   if (typeof error === "string") return error;
@@ -51,14 +66,6 @@ async function chooseDirectory() {
   }
 }
 
-async function scan() {
-  try {
-    await store.scan();
-  } catch (error) {
-    ElMessage.error(`扫描失败：${errorText(error)}`);
-  }
-}
-
 async function openDirectory() {
   if (!store.dir) return;
   try {
@@ -68,12 +75,16 @@ async function openDirectory() {
   }
 }
 
-async function openFile(path: string) {
-  try {
-    await invoke("app_open_file", { path });
-  } catch (error) {
-    ElMessage.error(`打开文件失败：${errorText(error)}`);
-  }
+function openPreview(path: string) {
+  previewPath.value = path;
+  previewOpen.value = true;
+}
+
+function selectPrintInvoices() {
+  store.selected = store.files
+    .filter((file) => isPrintableItem(file))
+    .filter((file) => !/个人登机|个人登记|登机凭证|登机牌/.test(file.name))
+    .map((file) => file.path);
 }
 
 async function refreshAll() {
@@ -92,8 +103,8 @@ async function refreshAll() {
 }
 
 function openConfirm() {
-  if (!store.selectedCount) {
-    ElMessage.warning("请先勾选要打印的文件");
+  if (!printableSelectedCount.value) {
+    ElMessage.warning("请先勾选要打印的 PDF/OFD 文件");
     return;
   }
   confirmOpen.value = true;
@@ -199,7 +210,7 @@ onMounted(async () => {
       if (!first) return;
       const dir = await resolveDroppedDir(first);
       if (!dir) {
-        ElMessage.warning("请拖入一个文件夹（或 PDF 文件）");
+        ElMessage.warning("请拖入一个文件夹（或发票文件）");
         return;
       }
       try {
@@ -221,7 +232,7 @@ onUnmounted(() => {
 
 <template>
   <div class="page print-page">
-    <PageHeader title="打印" subtitle="批量打印 PDF：逐个送队列，前一个完成再发下一个，不积压。">
+    <PageHeader title="打印中心" subtitle="管理目录里的发票与打印文件；点文件名可预览，PDF/OFD 可批量打印，其他文件可改名。">
       <el-tooltip content="打印日志" placement="bottom">
         <el-button :icon="Document" circle plain aria-label="打印日志" @click="historyOpen = true" />
       </el-tooltip>
@@ -239,7 +250,7 @@ onUnmounted(() => {
 
     <section class="dir-card card">
       <span class="dir-label">目录</span>
-      <el-input :model-value="store.dir" readonly placeholder="选择一个存放 PDF 的文件夹" class="dir-input">
+      <el-input :model-value="store.dir" readonly placeholder="选择一个存放发票文件的文件夹" class="dir-input">
         <template #prefix>
           <el-icon><FolderOpened /></el-icon>
         </template>
@@ -248,14 +259,16 @@ onUnmounted(() => {
       <el-tooltip content="在资源管理器中打开文件夹" placement="top">
         <el-button :icon="FolderOpened" circle plain :disabled="!store.dir" @click="openDirectory" />
       </el-tooltip>
-      <el-button :disabled="!store.dir" @click="scan">重新扫描</el-button>
+      <el-button type="primary" plain :icon="MagicStick" :disabled="!store.dir" @click="renameOpen = true">
+        智能改名
+      </el-button>
     </section>
 
     <section class="table-card card">
       <div v-if="!store.dir" class="empty-dir">
         <div class="empty-icon"><el-icon :size="30"><UploadFilled /></el-icon></div>
         <h3>先选择一个文件夹</h3>
-        <p>扫描其中的 PDF 文件；也可以直接把文件夹拖进窗口。</p>
+        <p>扫描其中的 PDF、XML 和图片文件；也可以直接把文件夹拖进窗口。</p>
         <el-button type="primary" @click="chooseDirectory">选择文件夹</el-button>
       </div>
       <template v-else>
@@ -263,26 +276,22 @@ onUnmounted(() => {
           <FileTable
             :files="store.files"
             :selected="store.selected"
-            :excluded="store.excluded"
             :statuses="statuses"
             :loading="store.loadingFiles"
             @toggle="store.toggle"
             @set-selected="store.setSelected"
             @set-all="store.setAll"
-            @open-file="openFile"
+            @preview-file="openPreview"
           />
         </div>
         <footer class="selection-bar">
           <span class="sel-count">已选 <b>{{ store.selectedCount }}</b> / 共 {{ store.totalCount }}</span>
-          <span class="sel-pages">· {{ store.selectedPages }} 页</span>
+          <span class="sel-pages">· 可打印 {{ printableSelectedCount }} 个 · {{ printableSelectedPages }} 页</span>
           <span class="spacer" />
           <el-button link @click="store.setAll(true)">全选</el-button>
+          <el-button size="small" type="primary" plain @click="selectPrintInvoices">选择打印发票</el-button>
           <el-button link @click="store.invert()">反选</el-button>
           <el-button link @click="store.clearSelection()">清空</el-button>
-          <span class="bar-divider" />
-          <el-button link @click="excludeOpen = true">
-            排除管理<span v-if="store.excluded.length">（{{ store.excluded.length }}）</span>
-          </el-button>
         </footer>
       </template>
     </section>
@@ -310,7 +319,7 @@ onUnmounted(() => {
       :printing="store.printing"
       :progress="store.progress"
       :progress-percent="store.progressPercent"
-      :selected-count="store.selectedCount"
+      :selected-count="printableSelectedCount"
       :engine-available="store.engine?.available ?? true"
       :supports-duplex="store.supportsDuplex"
       :printer-info="store.currentPrinter"
@@ -321,17 +330,10 @@ onUnmounted(() => {
       @print="openConfirm"
     />
 
-    <ExcludeDialog
-      v-model="excludeOpen"
-      :excluded="store.excluded"
-      @add="store.addExcluded"
-      @remove="store.removeExcluded"
-    />
-
     <ConfirmDialog
       v-model="confirmOpen"
-      :file-count="store.selectedCount"
-      :page-count="store.selectedPages"
+      :file-count="printableSelectedCount"
+      :page-count="printableSelectedPages"
       :copies="store.copies"
       :duplex-label="duplexLabel"
       :printer="store.printer"
@@ -355,11 +357,19 @@ onUnmounted(() => {
       @confirm="clearQueue"
     />
 
+    <RenameDialog
+      v-model="renameOpen"
+      :dir="store.dir"
+      @applied="store.scan()"
+    />
+
+    <PreviewDialog v-model="previewOpen" :path="previewPath" />
+
     <div v-if="dragActive" class="drop-overlay">
       <div class="drop-box">
         <el-icon :size="42"><UploadFilled /></el-icon>
         <h3>松开以扫描该文件夹</h3>
-        <p>会自动列出其中的 PDF 文件</p>
+        <p>会自动列出其中的发票文件</p>
       </div>
     </div>
   </div>

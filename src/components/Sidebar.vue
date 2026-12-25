@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { invoke } from "@tauri-apps/api/core";
+import { check } from "@tauri-apps/plugin-updater";
+import { ElNotification } from "element-plus";
 import {
   Bell,
   Document,
@@ -36,9 +38,27 @@ const iconMap: Record<string, Component> = {
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.2.2");
+const version = ref("0.2.3");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
+const updateHint = ref("");
+
+async function autoCheckUpdate() {
+  try {
+    const update = await check({ timeout: 15000 });
+    if (!update) return;
+    updateHint.value = update.version;
+    ElNotification({
+      title: "发现新版本",
+      message: `MTool v${update.version} 可更新，点左下角「检查更新」即可在软件内升级。`,
+      type: "info",
+      duration: 8000,
+    });
+    await update.close();
+  } catch {
+    /* 自动检查失败不打扰用户 */
+  }
+}
 
 function iconOf(name: string): Component {
   return iconMap[name] ?? MenuIcon;
@@ -59,6 +79,7 @@ onMounted(async () => {
   } catch {
     /* keep fallback */
   }
+  window.setTimeout(() => void autoCheckUpdate(), 2500);
 });
 </script>
 
@@ -94,9 +115,10 @@ onMounted(async () => {
         <el-icon class="nav-icon" :size="17"><Setting /></el-icon>
         <span v-show="!collapsed" class="nav-name">设置</span>
       </button>
-      <button class="nav-item" title="检查更新" @click="updateOpen = true">
+      <button class="nav-item update-nav" title="检查更新" @click="updateOpen = true">
         <el-icon class="nav-icon" :size="17"><Refresh /></el-icon>
         <span v-show="!collapsed" class="nav-name">检查更新</span>
+        <span v-if="updateHint" class="update-dot" />
       </button>
       <button class="nav-item" title="公告" @click="announcementOpen = true">
         <el-icon class="nav-icon" :size="17"><Bell /></el-icon>
@@ -200,6 +222,17 @@ onMounted(async () => {
   text-overflow: ellipsis;
 }
 
+.update-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
 .side-foot {
   margin-top: auto;
   display: flex;
@@ -240,3 +273,4 @@ onMounted(async () => {
   letter-spacing: 0.04em;
 }
 </style>
+

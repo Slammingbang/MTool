@@ -1,15 +1,15 @@
 {
-  "version": "0.2.3",
-  "notes": "## 0.2.3 - 2026-12-25\r\n\r\n> 修复软件内更新报错，并增加启动自动检查更新提醒。\r\n\r\n### 修复\r\n\r\n- 修复点击「立即更新」时报 `Cannot read private member from an object whose class did not declare it` 的问题。\r\n- 原因是 Tauri Updater 的 `Update` 对象被 Vue `ref` 转成 Proxy，内部私有字段无法读取；改用 `shallowRef` 后修复。\r\n\r\n### 更新\r\n\r\n- 启动后自动检查更新，有新版本时弹出通知，并在左下角「检查更新」显示红点。\r\n- 本次仅发布 Gitee，GitHub 保持 0.2.1。\r\n",
-  "pub_date": "2026-12-25T04:17:58Z",
+  "version": "0.2.4",
+  "notes": "## 0.2.4 - 2026-12-25\r\n\r\n> 新增「勾选未打印」，避免重复打印旧文件。\r\n\r\n### 打印中心\r\n\r\n- 选择栏新增「勾选未打印发票」按钮。\r\n- 「选择打印发票」和「勾选未打印发票」都排除行程校验单、滴滴行程单和个人登机凭证。\r\n- 按打印历史只选未打印、打印后已更新、以及上次失败的文件。\r\n- 已成功打印且没有变化的文件自动跳过。\r\n- 文件列表新增金额列，自动识别 PDF/OFD/XML 金额，识别不出可手动修改。\r\n- 底部选择栏汇总已选文件金额，并提示待补金额的文件数量。\r\n",
+  "pub_date": "2026-12-25T05:10:35Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElwWGN1K0VHZElNd0N0eHlUUmNvcm5OTXJ2N1hrY0sxQmowNHVwU2J6ZFZYUmxhU3lPN1pET1ZqQ1ZhbGEvYWFjRW11TUJPWVBIeFV5UVJDZmFsTUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyMTcwCWZpbGU6TVRvb2xfMC4yLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4zCmVZcEl6N1J6WFNEaDlVdE9HbUhkRXRhRGwzTnlWd3NoV2MrZ1pxWHBabW9BMm93YXhkZWVjYThkbytwUHVYc3FsZjJ2aVl6YzRKREdOTTE0SVlyT0R3PT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.3-gitee/MTool_0.2.3_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybE9weXVhK1paRXgweEFuK1VPVDlrNUpEUnlQWnhrckRuWUU3NEhhMmZKem9reTVKL3BJZzJWbXhIMnYrOTV3OUdDQy9uOVEzQ0dFWG9aQU11Sm80NkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc1MzQ2CWZpbGU6TVRvb2xfMC4yLjRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi40Ckk5ZW01Z3Jia3NzaER4dWFQVEtyNjhCTkl1U3kwZ1RNa1lpM2ZHVDVkK0NFcWlHdmNQNDgxSG9JcTV0SG8rVDdkQXlNbWlvR1l5Rm5NRHpZR2R6MkFRPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.4-gitee/MTool_0.2.4_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElwWGN1K0VHZElNd0N0eHlUUmNvcm5OTXJ2N1hrY0sxQmowNHVwU2J6ZFZYUmxhU3lPN1pET1ZqQ1ZhbGEvYWFjRW11TUJPWVBIeFV5UVJDZmFsTUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyMTcwCWZpbGU6TVRvb2xfMC4yLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4zCmVZcEl6N1J6WFNEaDlVdE9HbUhkRXRhRGwzTnlWd3NoV2MrZ1pxWHBabW9BMm93YXhkZWVjYThkbytwUHVYc3FsZjJ2aVl6YzRKREdOTTE0SVlyT0R3PT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.3-gitee/MTool_0.2.3_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybE9weXVhK1paRXgweEFuK1VPVDlrNUpEUnlQWnhrckRuWUU3NEhhMmZKem9reTVKL3BJZzJWbXhIMnYrOTV3OUdDQy9uOVEzQ0dFWG9aQU11Sm80NkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc1MzQ2CWZpbGU6TVRvb2xfMC4yLjRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi40Ckk5ZW01Z3Jia3NzaER4dWFQVEtyNjhCTkl1U3kwZ1RNa1lpM2ZHVDVkK0NFcWlHdmNQNDgxSG9JcTV0SG8rVDdkQXlNbWlvR1l5Rm5NRHpZR2R6MkFRPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.4-gitee/MTool_0.2.4_x64-setup.exe"
     }
   }
 }

@@ -111,6 +111,8 @@ fn main() {
             cmds::print::print_clear_queue,
             cmds::rename::rename_scan,
             cmds::rename::rename_apply,
+            cmds::rename::rename_suggest,
+            cmds::rename::rename_check,
             cmds::rename::preview_file,
         ])
         .run(tauri::generate_context!())

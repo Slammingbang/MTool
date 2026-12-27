@@ -2,16 +2,22 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { invoke } from "@tauri-apps/api/core";
-import { Document, Picture, Refresh, ZoomIn, ZoomOut } from "@element-plus/icons-vue";
-import { previewFile, type PreviewData } from "../api";
+import { Document, MagicStick, Picture, Refresh, ZoomIn, ZoomOut } from "@element-plus/icons-vue";
+import { previewFile, renameApply, renameCheck, renameSuggest, type PreviewData } from "../api";
 
-const props = defineProps<{
-  modelValue: boolean;
-  path: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean;
+    path: string;
+    /** 是否允许在预览里直接改名（主列表打开时开启；智能改名里的预览不需要）。 */
+    allowRename?: boolean;
+  }>(),
+  { allowRename: false },
+);
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
+  renamed: [oldPath: string, newPath: string];
 }>();
 
 const loading = ref(false);
@@ -24,14 +30,44 @@ let dragStartX = 0;
 let dragStartY = 0;
 let dragScrollLeft = 0;
 let dragScrollTop = 0;
+// 改名成功后父组件会把路径换成新路径；这里记下来，跳过随之而来的那次重载，避免预览闪一下。
+let pendingPathAfterRename = "";
 
-const title = computed(() => data.value?.name || "文件预览");
+const renameLoading = ref(false);
+const renameApplying = ref(false);
+const renameValue = ref("");
+const renameHint = ref("");
+const renameGroup = ref<string[]>([]);
+
+const title = computed(() => {
+  if (props.allowRename) return "预览与改名";
+  return data.value?.name || "文件预览";
+});
 
 function errorText(value: unknown): string {
   if (typeof value === "string") return value;
   if (value instanceof Error) return value.message;
   return String(value ?? "未知错误");
 }
+
+function basename(path: string): string {
+  return path.replace(/^.*[\\/]/, "");
+}
+
+function dirname(path: string): string {
+  const match = path.match(/^(.*)[\\/][^\\/]*$/);
+  return match ? match[1] : "";
+}
+
+function stemOf(name: string): string {
+  return name.replace(/\.(pdf|xml|ofd|jpg|jpeg|png)$/i, "");
+}
+
+function extOf(path: string): string {
+  const match = path.match(/\.([a-z0-9]+)$/i);
+  return match ? match[1].toLowerCase() : "";
+}
+
 
 function zoomIn() {
   zoom.value = Math.min(3, Number((zoom.value + 0.25).toFixed(2)));
@@ -78,14 +114,107 @@ async function openExternal() {
   }
 }
 
+/** 智能识别：只解析当前文件 + 同目录 XML 匹配发票号，算出建议文件名（不改动文件）。 */
+async function smartRecognize() {
+  if (!props.path) return;
+  renameLoading.value = true;
+  renameHint.value = "";
+  renameGroup.value = [props.path];
+  try {
+    const suggestion = await renameSuggest(props.path);
+    if (suggestion.group.length) renameGroup.value = suggestion.group;
+    if (!suggestion.newName.trim()) {
+      renameValue.value = data.value?.name || basename(props.path);
+      const message = suggestion.detail || "未识别出对应规则的文件，请手动改名，或联系作者添加识别模板。";
+      renameHint.value = message;
+      ElMessage.warning(message);
+      return;
+    }
+    renameValue.value = suggestion.newName.trim();
+    if (renameGroup.value.length > 1) {
+      const names = renameGroup.value.map((path) => basename(path)).join("、");
+      renameHint.value = `同一张发票的 PDF/XML 必须同名（发票号相同），保存时这 ${renameGroup.value.length} 个文件会一起改名：${names}`;
+    } else if (suggestion.status === "same") {
+      renameHint.value = "当前名称已符合规范";
+    } else if (suggestion.status === "duplicate") {
+      renameHint.value = suggestion.detail || "与其他文件内容重复";
+    } else if (suggestion.detail && suggestion.detail !== suggestion.kind) {
+      renameHint.value = suggestion.detail;
+    }
+  } catch (value) {
+    ElMessage.error(`智能识别失败：${errorText(value)}`);
+  } finally {
+    renameLoading.value = false;
+  }
+}
+
+async function applyRename() {
+  const input = renameValue.value.trim();
+  if (!input) {
+    ElMessage.warning("请输入文件名");
+    return;
+  }
+  if (!props.allowRename) return;
+  const newStem = stemOf(input) || input;
+  const targets = (renameGroup.value.length ? renameGroup.value : [props.path]).map((path) => {
+    const ext = extOf(path);
+    return { oldPath: path, newName: ext ? `${newStem}.${ext}` : newStem };
+  });
+  const currentName = basename(props.path);
+  if (targets.length === 1 && targets[0].newName === currentName) {
+    ElMessage.info("文件名没有变化");
+    return;
+  }
+  // 保存前查重：目录里已有同名文件就先提醒，不直接改。
+  try {
+    const conflicts = await renameCheck(
+      dirname(props.path),
+      targets.map((item) => item.oldPath),
+      targets.map((item) => item.newName),
+    );
+    if (conflicts.length) {
+      ElMessage.warning(`文件名已存在，请换一个名字：${conflicts.join("、")}`);
+      return;
+    }
+  } catch {
+    // 查重失败不阻塞；后端 rename_apply 仍会拒绝覆盖已有文件。
+  }
+  renameApplying.value = true;
+  try {
+    const result = await renameApply(targets);
+    if (result.failed.length) {
+      ElMessage.error(`改名失败：${result.failed[0].reason || "未知原因"}`);
+      return;
+    }
+    const ext = extOf(props.path);
+    const nextName = ext ? `${newStem}.${ext}` : newStem;
+    const newPath = `${dirname(props.path)}\\${nextName}`;
+    if (data.value) data.value.name = nextName;
+    renameValue.value = nextName;
+    renameHint.value = "";
+    renameGroup.value = [newPath];
+    pendingPathAfterRename = newPath;
+    ElMessage.success(targets.length > 1 ? `已改名 ${result.ok.length} 个文件` : "已改名");
+    emit("renamed", props.path, newPath);
+  } catch (value) {
+    ElMessage.error(`改名失败：${errorText(value)}`);
+  } finally {
+    renameApplying.value = false;
+  }
+}
+
 async function load() {
   if (!props.path) return;
   loading.value = true;
   error.value = "";
   data.value = null;
   zoom.value = 1;
+  renameHint.value = "";
+  renameGroup.value = [props.path];
+  renameValue.value = basename(props.path);
   try {
     data.value = await previewFile(props.path);
+    if (props.allowRename && data.value.name) renameValue.value = data.value.name;
   } catch (value) {
     error.value = errorText(value);
   } finally {
@@ -95,8 +224,17 @@ async function load() {
 
 watch(
   () => [props.modelValue, props.path],
-  ([open]) => {
-    if (open) void load();
+  ([open, path]) => {
+    if (open) {
+      if (path === pendingPathAfterRename) {
+        pendingPathAfterRename = "";
+        return;
+      }
+      void load();
+    } else {
+      pendingPathAfterRename = "";
+      renameHint.value = "";
+    }
   },
 );
 </script>
@@ -112,6 +250,24 @@ watch(
     @update:model-value="(value: boolean) => emit('update:modelValue', value)"
   >
     <div v-loading="loading" class="preview-body">
+      <div v-if="allowRename" class="name-bar">
+        <span class="name-bar-label">文件名</span>
+        <el-input
+          v-model="renameValue"
+          size="small"
+          class="name-bar-input"
+          :disabled="renameApplying"
+          placeholder="输入文件名"
+          @keyup.enter="applyRename"
+        />
+        <el-button size="small" :icon="MagicStick" :loading="renameLoading" @click="smartRecognize">
+          智能识别
+        </el-button>
+        <el-button size="small" type="primary" :loading="renameApplying" @click="applyRename">
+          保存
+        </el-button>
+        <span v-if="renameHint" class="name-bar-hint">{{ renameHint }}</span>
+      </div>
       <div v-if="error" class="preview-error">{{ error }}</div>
       <template v-else-if="data">
         <div
@@ -168,6 +324,37 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+.name-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+}
+
+.name-bar-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.name-bar-input {
+  flex: 1;
+  min-width: 260px;
+}
+
+.name-bar-hint {
+  flex: 1 0 100%;
+  font-size: 11.5px;
+  color: var(--text-faint);
 }
 
 .preview-toolbar {

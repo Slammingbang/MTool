@@ -99,6 +99,11 @@ function openPreview(path: string) {
   previewOpen.value = true;
 }
 
+function onPreviewRenamed(_oldPath: string, newPath: string) {
+  previewPath.value = newPath;
+  void store.scan();
+}
+
 function isPrintInvoice(file: { printable?: boolean; name: string }): boolean {
   return isPrintableItem(file) && !/个人登机|个人登记|登机凭证|登机牌|行程校验单|滴滴.*行程/.test(file.name);
 }
@@ -275,7 +280,7 @@ onUnmounted(() => {
 
 <template>
   <div class="page print-page">
-    <PageHeader title="打印中心" subtitle="管理目录里的发票与打印文件；点文件名可预览，PDF/OFD 可批量打印，其他文件可改名。">
+    <PageHeader title="打印中心" subtitle="管理目录里的发票与打印文件；点文件名可预览，预览里可直接改名；PDF/OFD 可批量打印。">
       <el-tooltip content="打印日志" placement="bottom">
         <el-button :icon="Document" circle plain aria-label="打印日志" @click="historyOpen = true" />
       </el-tooltip>
@@ -412,7 +417,7 @@ onUnmounted(() => {
       @applied="store.scan()"
     />
 
-    <PreviewDialog v-model="previewOpen" :path="previewPath" />
+    <PreviewDialog v-model="previewOpen" :path="previewPath" allow-rename @renamed="onPreviewRenamed" />
 
     <div v-if="dragActive" class="drop-overlay">
       <div class="drop-box">

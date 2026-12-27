@@ -143,6 +143,19 @@ export const renameScan = (dir: string) => invoke<RenameItem[]>("rename_scan", {
 export const renameApply = (items: RenameApplyItem[]) =>
   invoke<RenameResult>("rename_apply", { items });
 
+export interface RenameSuggest {
+  newName: string;
+  kind: string;
+  status: "ready" | "same" | "ocr" | "duplicate" | "manual";
+  detail: string;
+  group: string[];
+}
+
+export const renameSuggest = (path: string) => invoke<RenameSuggest>("rename_suggest", { path });
+
+export const renameCheck = (dir: string, oldPaths: string[], names: string[]) =>
+  invoke<string[]>("rename_check", { dir, oldPaths, names });
+
 export const previewFile = (path: string) => invoke<PreviewData>("preview_file", { path });
 
 export function onPrintProgress(handler: (progress: PrintProgress) => void): Promise<UnlistenFn> {

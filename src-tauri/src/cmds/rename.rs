@@ -11,7 +11,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
@@ -48,6 +48,16 @@ pub struct RenameFailure {
 pub struct RenameResult {
     ok: Vec<String>,
     failed: Vec<RenameFailure>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameSuggest {
+    new_name: String,
+    kind: String,
+    status: String,
+    detail: String,
+    group: Vec<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -268,11 +278,62 @@ fn render_pdf_page(dll_path: &Path, path: &Path) -> Result<PathBuf, String> {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let target = std::env::temp_dir().join(format!("mtool-rename-{stamp}.png"));
+    let target = std::env::temp_dir().join(format!("mtool-rename-{stamp}.jpg"));
     image
-        .save_with_format(&target, image::ImageFormat::Png)
+        .save_with_format(&target, image::ImageFormat::Jpeg)
         .map_err(|error| format!("保存 PDF 临时图片失败：{error}"))?;
     Ok(target)
+}
+
+fn preview_cache() -> &'static Mutex<HashMap<PathBuf, (u64, String)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_preview(path: &Path, mtime: u64) -> Option<String> {
+    let cache = preview_cache().lock().ok()?;
+    cache
+        .get(path)
+        .filter(|(cached_mtime, _)| *cached_mtime == mtime)
+        .map(|(_, url)| url.clone())
+}
+
+fn store_preview(path: &Path, mtime: u64, url: &str) {
+    if let Ok(mut cache) = preview_cache().lock() {
+        if cache.len() >= 16 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (mtime, url.to_string()));
+    }
+}
+
+// 预览专用：分辨率适中 + JPEG 内存编码，避免 2200px PNG 写盘再读的低效路径。
+fn render_pdf_preview_data_url(dll_path: &Path, path: &Path) -> Result<String, String> {
+    let pdfium = pdfium_from_path(dll_path)?;
+    let document = pdfium
+        .load_pdf_from_file(path, None)
+        .map_err(|error| format!("打开 PDF 失败：{error}"))?;
+    let page = document
+        .pages()
+        .first()
+        .map_err(|error| format!("读取 PDF 首页失败：{error}"))?;
+    let config = PdfRenderConfig::new()
+        .set_target_width(1600)
+        .set_maximum_height(2200);
+    let bitmap = page
+        .render_with_config(&config)
+        .map_err(|error| format!("渲染 PDF 页面失败：{error}"))?;
+    let image = bitmap
+        .as_image()
+        .map_err(|error| format!("转换 PDF 图片失败：{error}"))?;
+    let mut buffer: Vec<u8> = Vec::new();
+    {
+        let mut cursor = std::io::Cursor::new(&mut buffer);
+        image
+            .write_to(&mut cursor, image::ImageFormat::Jpeg)
+            .map_err(|error| format!("编码预览图失败：{error}"))?;
+    }
+    Ok(format!("data:image/jpeg;base64,{}", BASE64.encode(&buffer)))
 }
 
 fn ocr_image(path: &Path) -> Result<String, String> {
@@ -337,6 +398,35 @@ fn ocr_image(path: &Path) -> Result<String, String> {
     } else {
         Ok(lines.join("\n"))
     }
+}
+
+fn ocr_text_cache() -> &'static Mutex<HashMap<PathBuf, (u64, String)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (u64, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 图片型 PDF：渲染首页 + OCR，结果按 (路径, mtime) 缓存，重复识别不再重复 OCR。
+fn ocr_pdf_page_cached(dll_path: &Path, path: &Path) -> Option<String> {
+    let mtime = fs::metadata(path).ok().map(|meta| mtime_of(&meta)).unwrap_or(0);
+    if let Ok(cache) = ocr_text_cache().lock() {
+        if let Some((cached_mtime, text)) = cache.get(path) {
+            if *cached_mtime == mtime {
+                return Some(text.clone());
+            }
+        }
+    }
+    let image_path = render_pdf_page(dll_path, path).ok()?;
+    let result = ocr_image(&image_path).ok();
+    let _ = fs::remove_file(image_path);
+    if let Some(text) = &result {
+        if let Ok(mut cache) = ocr_text_cache().lock() {
+            if cache.len() >= 32 {
+                cache.clear();
+            }
+            cache.insert(path.to_path_buf(), (mtime, text.clone()));
+        }
+    }
+    result
 }
 
 fn classify(text: &str) -> String {
@@ -554,7 +644,7 @@ fn parse_text(text: &str) -> DocInfo {
         ..Default::default()
     };
     info.detail = if kind == "未识别" {
-        value.chars().take(120).collect()
+        "未识别出对应规则的文件，请手动改名".to_string()
     } else {
         kind.clone()
     };
@@ -734,13 +824,20 @@ fn parse_xml(text: &str) -> Option<DocInfo> {
         vehicle: text_of("TrainNumber").unwrap_or_default(),
         from: text_of("DepartureStation").unwrap_or_default(),
         to: text_of("DestinationStation").unwrap_or_default(),
-        amount: text_of("Fare")
-            .or_else(|| text_of("TotalTax-includedAmount"))
+        // 金额优先取「价税合计/合计」，最后才回退「票价(Fare)」。
+        // 机票行程单 XML 中 Fare 只是票价（不含燃油/基金等），用它会得到 660.55 而合计是 910.00。
+        amount: text_of("TotalTax-includedAmount")
+            .or_else(|| text_of("TotalAmount"))
+            .or_else(|| text_of("Fare"))
             .unwrap_or_default(),
         seller: text_of("SellerName").unwrap_or_default(),
         buyer: text_of("BuyerName").unwrap_or_default(),
         ..Default::default()
     };
+    // 与 PDF 解析保持一致的销售方长度截断，避免同一发票 PDF/XML 名称长度不同。
+    if info.seller.chars().count() > 18 {
+        info.seller = info.seller.chars().take(18).collect();
+    }
     info.detail = info.kind.clone();
     Some(info)
 }
@@ -1009,6 +1106,7 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
     entries.sort_by(|a, b| a.3.cmp(&b.3).then(a.1.to_lowercase().cmp(&b.1.to_lowercase())));
 
     let mut xml_infos = HashMap::new();
+    let mut xml_by_invoice: HashMap<String, DocInfo> = HashMap::new();
     for (path, _, ext, _) in &entries {
         if ext != "xml" {
             continue;
@@ -1017,6 +1115,10 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
             continue;
         };
         if let Some(info) = parse_xml(&text) {
+            let invoice = info.invoice.trim().to_string();
+            if !invoice.is_empty() {
+                xml_by_invoice.entry(invoice).or_insert_with(|| info.clone());
+            }
             xml_infos.insert(file_stem(path.file_name().and_then(|v| v.to_str()).unwrap_or_default()), info);
         }
     }
@@ -1040,21 +1142,43 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
         } else if ext == "ofd" {
             parse_ofd(&path).unwrap_or_default()
         } else {
-            let mut value = xml_infos.get(&stem).cloned();
-            if value.is_none() {
-                let text = extract_pdf_text(dll_path, &path);
-                value = text.map(|text| parse_text(&text));
-            }
-            let mut parsed = value.unwrap_or_default();
-            if parsed.kind.is_empty() || parsed.kind == "未识别" || parsed.kind == "登机凭证" && parsed.name.is_empty() {
-                if let Ok(image_path) = render_pdf_page(dll_path, &path) {
-                    if let Ok(text) = ocr_image(&image_path) {
-                        let ocr_info = parse_text(&text);
-                        if !ocr_info.kind.is_empty() {
-                            parsed = ocr_info;
+            // PDF 的类型、发票号等只由 PDF 自身内容决定，不再用「同主名的 XML」覆盖。
+            // 否则改名后 PDF 与 XML 主名相同会反过来改变 PDF 命名，导致改名不幂等、反复要求改名。
+            let text = extract_pdf_text(dll_path, &path);
+            let mut parsed = text.map(|value| parse_text(&value)).unwrap_or_default();
+            // 用「同发票号码」的 XML 结构化字段校正金额/日期/销售方/购买方（PDF 文本金额常解析不稳）。
+            let invoice_key = parsed.invoice.trim().to_string();
+            if !invoice_key.is_empty() {
+                if let Some(xml_info) = xml_by_invoice.get(&invoice_key) {
+                    if parsed.kind.is_empty() || parsed.kind == "未识别" || parsed.simple {
+                        if !xml_info.kind.is_empty() {
+                            parsed.kind = xml_info.kind.clone();
+                            parsed.simple = xml_info.simple;
                         }
                     }
-                    let _ = fs::remove_file(image_path);
+                    if !xml_info.date.is_empty() {
+                        parsed.date = xml_info.date.clone();
+                    }
+                    if !xml_info.seller.is_empty() {
+                        parsed.seller = xml_info.seller.clone();
+                    }
+                    if !xml_info.buyer.is_empty() {
+                        parsed.buyer = xml_info.buyer.clone();
+                    }
+                    if !xml_info.amount.is_empty() {
+                        parsed.amount = xml_info.amount.clone();
+                    }
+                    if parsed.name.is_empty() && !xml_info.name.is_empty() {
+                        parsed.name = xml_info.name.clone();
+                    }
+                }
+            }
+            if parsed.kind.is_empty() || parsed.kind == "未识别" || (parsed.kind == "登机凭证" && parsed.name.is_empty()) {
+                if let Some(text) = ocr_pdf_page_cached(dll_path, &path) {
+                    let ocr_info = parse_text(&text);
+                    if !ocr_info.kind.is_empty() {
+                        parsed = ocr_info;
+                    }
                 }
             }
             parsed
@@ -1084,11 +1208,55 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
         });
     }
 
+    // 同一张发票的 PDF 与 XML 共用同一个基准名（以 PDF 的描述名为准）。
+    // 发票号码是可靠配对键：PDF 文本与 XML 中都能取到同一号码。
+    let mut invoice_groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (idx, candidate) in candidates.iter().enumerate() {
+        let invoice = candidate.info.invoice.trim();
+        if invoice.is_empty() || candidate.info.simple || candidate.info.kind == "未识别" {
+            continue;
+        }
+        invoice_groups
+            .entry(invoice.to_string())
+            .or_default()
+            .push(idx);
+    }
+    let mut forced_base: HashMap<usize, String> = HashMap::new();
+    for members in invoice_groups.values() {
+        if members.len() < 2 {
+            continue;
+        }
+        let exts: HashSet<&str> = members.iter().map(|&i| candidates[i].ext.as_str()).collect();
+        if exts.len() < 2 {
+            continue;
+        }
+        let mut ordered = members.clone();
+        ordered.sort_by_key(|&i| match candidates[i].ext.as_str() {
+            "pdf" => 0,
+            "ofd" => 1,
+            "xml" => 2,
+            _ => 3,
+        });
+        let mut base = None;
+        for &i in &ordered {
+            if let Some(value) = detailed_name(&candidates[i].info) {
+                base = Some(value);
+                break;
+            }
+        }
+        let Some(base) = base else {
+            continue;
+        };
+        for &i in members {
+            forced_base.insert(i, base.clone());
+        }
+    }
+
     let mut hash_owner: HashMap<String, String> = HashMap::new();
     let mut used_targets = HashSet::new();
     let mut result = Vec::new();
     let mut simple_index: HashMap<String, usize> = HashMap::new();
-    for candidate in candidates {
+    for (idx, candidate) in candidates.into_iter().enumerate() {
         let mut new_name = String::new();
         let mut status = "ready".to_string();
         let mut detail = candidate.info.detail.clone();
@@ -1104,6 +1272,11 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
             *current += 1;
             new_name = format!("{}{}.{}", candidate.info.kind, current, candidate.ext);
             status = "ocr".to_string();
+        } else if let Some(base) = forced_base.get(&idx) {
+            new_name = unique_target(&root, base, &candidate.ext, &candidate.old_path, &mut used_targets);
+            if new_name == candidate.old_name {
+                status = "same".to_string();
+            }
         } else if let Some(base) = detailed_name(&candidate.info) {
             new_name = unique_target(&root, &base, &candidate.ext, &candidate.old_path, &mut used_targets);
             if new_name == candidate.old_name {
@@ -1150,8 +1323,238 @@ pub async fn rename_scan(app: AppHandle, dir: String) -> Result<Vec<RenameItem>,
         .map_err(|error| format!("改名扫描失败：{error}"))?
 }
 
+/// 只读取同目录的 XML（很小，纯文本解析），用于按发票号给单个文件找配对与校正字段。
+fn collect_xml_infos(parent: &Path) -> (HashMap<String, DocInfo>, Vec<(PathBuf, DocInfo)>) {
+    let mut by_invoice: HashMap<String, DocInfo> = HashMap::new();
+    let mut all: Vec<(PathBuf, DocInfo)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(parent) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || file_ext(&path) != "xml" {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Some(info) = parse_xml(&text) {
+                let invoice = info.invoice.trim().to_string();
+                if !invoice.is_empty() {
+                    by_invoice.entry(invoice).or_insert_with(|| info.clone());
+                }
+                all.push((path, info));
+            }
+        }
+    }
+    (by_invoice, all)
+}
+
+/// 只解析单个文件（PDF 提文本 / 图片 OCR / XML / OFD），并用同目录 XML 按发票号校正。
+fn parse_single_info(
+    dll_path: &Path,
+    path: &Path,
+    ext: &str,
+    xml_by_invoice: &HashMap<String, DocInfo>,
+) -> DocInfo {
+    let is_image = matches!(ext, "jpg" | "jpeg" | "png");
+    let mut info = if is_image {
+        match ocr_image(path) {
+            Ok(text) => parse_text(&text),
+            Err(_) => DocInfo {
+                kind: "图片".to_string(),
+                simple: true,
+                ..Default::default()
+            },
+        }
+    } else if ext == "xml" {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| parse_xml(&text))
+            .unwrap_or_default()
+    } else if ext == "ofd" {
+        parse_ofd(path).unwrap_or_default()
+    } else {
+        let text = extract_pdf_text(dll_path, path);
+        let mut parsed = text.map(|value| parse_text(&value)).unwrap_or_default();
+        let invoice_key = parsed.invoice.trim().to_string();
+        if !invoice_key.is_empty() {
+            if let Some(xml_info) = xml_by_invoice.get(&invoice_key) {
+                if parsed.kind.is_empty() || parsed.kind == "未识别" || parsed.simple {
+                    if !xml_info.kind.is_empty() {
+                        parsed.kind = xml_info.kind.clone();
+                        parsed.simple = xml_info.simple;
+                    }
+                }
+                if !xml_info.date.is_empty() {
+                    parsed.date = xml_info.date.clone();
+                }
+                if !xml_info.seller.is_empty() {
+                    parsed.seller = xml_info.seller.clone();
+                }
+                if !xml_info.buyer.is_empty() {
+                    parsed.buyer = xml_info.buyer.clone();
+                }
+                if !xml_info.amount.is_empty() {
+                    parsed.amount = xml_info.amount.clone();
+                }
+                if parsed.name.is_empty() && !xml_info.name.is_empty() {
+                    parsed.name = xml_info.name.clone();
+                }
+            }
+        }
+        if parsed.kind.is_empty()
+            || parsed.kind == "未识别"
+            || (parsed.kind == "登机凭证" && parsed.name.is_empty())
+        {
+            if let Some(text) = ocr_pdf_page_cached(dll_path, path) {
+                let ocr_info = parse_text(&text);
+                if !ocr_info.kind.is_empty() {
+                    parsed = ocr_info;
+                }
+            }
+        }
+        parsed
+    };
+    if info.kind.is_empty() {
+        info.kind = "未识别".to_string();
+    }
+    info
+}
+
+fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String> {
+    let file = PathBuf::from(path);
+    if !file.is_file() {
+        return Err("文件不存在或无法访问".to_string());
+    }
+    let ext = file_ext(&file);
+    if !matches!(ext.as_str(), "pdf" | "xml" | "ofd" | "jpg" | "jpeg" | "png") {
+        return Ok(RenameSuggest {
+            new_name: String::new(),
+            kind: String::new(),
+            status: "manual".to_string(),
+            detail: "该文件类型不支持智能改名".to_string(),
+            group: vec![path.to_string()],
+        });
+    }
+    let dll = find_pdfium(app).ok_or_else(|| "找不到 pdfium.dll".to_string())?;
+    let parent = file.parent().ok_or_else(|| "文件路径无效".to_string())?;
+    let (xml_by_invoice, xml_all) = collect_xml_infos(parent);
+    let info = parse_single_info(&dll, &file, &ext, &xml_by_invoice);
+    let target_key = path.replace('/', "\\").to_lowercase();
+    let mut group = vec![path.to_string()];
+    let invoice = info.invoice.trim().to_string();
+    if !invoice.is_empty() {
+        for (xml_path, xml_info) in &xml_all {
+            if xml_info.invoice.trim() == invoice {
+                let value = xml_path.to_string_lossy().to_string();
+                if value.replace('/', "\\").to_lowercase() != target_key {
+                    group.push(value);
+                }
+            }
+        }
+    }
+    let current_name = file
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let current_stem = file_stem(&current_name);
+
+    if info.kind == "未识别" {
+        return Ok(RenameSuggest {
+            new_name: String::new(),
+            kind: info.kind,
+            status: "manual".to_string(),
+            detail: format!(
+                "未识别出对应规则的文件「{current_name}」，请手动改名，或联系作者添加识别模板。"
+            ),
+            group,
+        });
+    }
+
+    if info.simple {
+        let pattern = simple_pattern(&info.kind);
+        let new_name = if pattern.is_match(&current_stem) {
+            current_name.clone()
+        } else {
+            let mut max = 0usize;
+            if let Ok(entries) = fs::read_dir(parent) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if let Some(caps) = pattern.captures(&name) {
+                        if let Ok(value) = caps[1].parse::<usize>() {
+                            max = max.max(value);
+                        }
+                    }
+                }
+            }
+            format!("{}{}.{}", info.kind, max + 1, ext)
+        };
+        let status = if new_name == current_name { "same" } else { "ready" };
+        return Ok(RenameSuggest {
+            new_name,
+            kind: info.kind,
+            status: status.to_string(),
+            detail: info.detail,
+            group,
+        });
+    }
+
+    let Some(base) = detailed_name(&info) else {
+        return Ok(RenameSuggest {
+            new_name: String::new(),
+            kind: info.kind,
+            status: "manual".to_string(),
+            detail: format!(
+                "未识别出对应规则的文件「{current_name}」，请手动改名，或联系作者添加识别模板。"
+            ),
+            group,
+        });
+    };
+    let new_name = format!("{base}.{ext}");
+    let status = if new_name == current_name { "same" } else { "ready" };
+    Ok(RenameSuggest {
+        new_name,
+        kind: info.kind,
+        status: status.to_string(),
+        detail: info.detail,
+        group,
+    })
+}
+
 #[tauri::command]
-pub fn preview_file(app: AppHandle, path: String) -> Result<PreviewData, String> {
+pub async fn rename_suggest(app: AppHandle, path: String) -> Result<RenameSuggest, String> {
+    tauri::async_runtime::spawn_blocking(move || suggest_for_file(&app, &path))
+        .await
+        .map_err(|error| format!("智能识别失败：{error}"))?
+}
+
+/// 保存前查重：返回目录里已存在、且不是本次改名源文件的目标文件名。
+#[tauri::command]
+pub fn rename_check(dir: String, old_paths: Vec<String>, names: Vec<String>) -> Vec<String> {
+    let root = PathBuf::from(&dir);
+    let olds: HashSet<String> = old_paths
+        .iter()
+        .map(|value| value.replace('/', "\\").to_lowercase())
+        .collect();
+    let mut conflicts = Vec::new();
+    for name in names {
+        let target = root.join(&name);
+        let key = target.to_string_lossy().replace('/', "\\").to_lowercase();
+        if !olds.contains(&key) && target.exists() {
+            conflicts.push(name);
+        }
+    }
+    conflicts
+}
+
+#[tauri::command]
+pub async fn preview_file(app: AppHandle, path: String) -> Result<PreviewData, String> {
+    tauri::async_runtime::spawn_blocking(move || preview_file_sync(&app, path))
+        .await
+        .map_err(|error| format!("预览失败：{error}"))?
+}
+
+fn preview_file_sync(app: &AppHandle, path: String) -> Result<PreviewData, String> {
     let path = PathBuf::from(path);
     if !path.is_file() {
         return Err("文件不存在或无法访问".to_string());
@@ -1163,14 +1566,22 @@ pub fn preview_file(app: AppHandle, path: String) -> Result<PreviewData, String>
         .to_string();
     let ext = file_ext(&path);
     if ext == "pdf" {
-        let dll = find_pdfium(&app).ok_or_else(|| "找不到 pdfium.dll".to_string())?;
-        let image_path = render_pdf_page(&dll, &path)?;
-        let bytes = fs::read(&image_path).map_err(|error| format!("读取预览图失败：{error}"))?;
-        let _ = fs::remove_file(&image_path);
+        let dll = find_pdfium(app).ok_or_else(|| "找不到 pdfium.dll".to_string())?;
+        let mtime = fs::metadata(&path).ok().map(|meta| mtime_of(&meta)).unwrap_or(0);
+        if let Some(cached) = cached_preview(&path, mtime) {
+            return Ok(PreviewData {
+                kind: "pdf".to_string(),
+                name,
+                data_url: Some(cached),
+                text: None,
+            });
+        }
+        let data_url = render_pdf_preview_data_url(&dll, &path)?;
+        store_preview(&path, mtime, &data_url);
         return Ok(PreviewData {
             kind: "pdf".to_string(),
             name,
-            data_url: Some(format!("data:image/png;base64,{}", BASE64.encode(bytes))),
+            data_url: Some(data_url),
             text: None,
         });
     }

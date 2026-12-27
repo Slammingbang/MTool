@@ -133,7 +133,7 @@ async function smartRecognize() {
     renameValue.value = suggestion.newName.trim();
     if (renameGroup.value.length > 1) {
       const names = renameGroup.value.map((path) => basename(path)).join("、");
-      renameHint.value = `同一张发票的 PDF/XML 必须同名（发票号相同），保存时这 ${renameGroup.value.length} 个文件会一起改名：${names}`;
+      renameHint.value = `同一张发票的 PDF/OFD/XML 必须同名（发票号相同），保存时这 ${renameGroup.value.length} 个文件会一起改名：${names}`;
     } else if (suggestion.status === "same") {
       renameHint.value = "当前名称已符合规范";
     } else if (suggestion.status === "duplicate") {

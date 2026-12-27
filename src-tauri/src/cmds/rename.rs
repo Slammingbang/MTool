@@ -1350,7 +1350,7 @@ fn collect_xml_infos(parent: &Path) -> (HashMap<String, DocInfo>, Vec<(PathBuf, 
 
 /// 只解析单个文件（PDF 提文本 / 图片 OCR / XML / OFD），并用同目录 XML 按发票号校正。
 fn parse_single_info(
-    dll_path: &Path,
+    dll_path: Option<&Path>,
     path: &Path,
     ext: &str,
     xml_by_invoice: &HashMap<String, DocInfo>,
@@ -1373,7 +1373,7 @@ fn parse_single_info(
     } else if ext == "ofd" {
         parse_ofd(path).unwrap_or_default()
     } else {
-        let text = extract_pdf_text(dll_path, path);
+        let text = dll_path.and_then(|dll| extract_pdf_text(dll, path));
         let mut parsed = text.map(|value| parse_text(&value)).unwrap_or_default();
         let invoice_key = parsed.invoice.trim().to_string();
         if !invoice_key.is_empty() {
@@ -1405,10 +1405,12 @@ fn parse_single_info(
             || parsed.kind == "未识别"
             || (parsed.kind == "登机凭证" && parsed.name.is_empty())
         {
-            if let Some(text) = ocr_pdf_page_cached(dll_path, path) {
-                let ocr_info = parse_text(&text);
-                if !ocr_info.kind.is_empty() {
-                    parsed = ocr_info;
+            if let Some(dll) = dll_path {
+                if let Some(text) = ocr_pdf_page_cached(dll, path) {
+                    let ocr_info = parse_text(&text);
+                    if !ocr_info.kind.is_empty() {
+                        parsed = ocr_info;
+                    }
                 }
             }
         }
@@ -1420,7 +1422,24 @@ fn parse_single_info(
     info
 }
 
-fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String> {
+/// 读取同目录的 OFD，用于 XML 识别时反向匹配同一张发票的 OFD 兄弟。
+fn collect_ofd_infos(parent: &Path) -> Vec<(PathBuf, DocInfo)> {
+    let mut all = Vec::new();
+    if let Ok(entries) = fs::read_dir(parent) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || file_ext(&path) != "ofd" {
+                continue;
+            }
+            if let Some(info) = parse_ofd(&path) {
+                all.push((path, info));
+            }
+        }
+    }
+    all
+}
+
+fn suggest_for_file_inner(path: &str, dll_path: Option<&Path>) -> Result<RenameSuggest, String> {
     let file = PathBuf::from(path);
     if !file.is_file() {
         return Err("文件不存在或无法访问".to_string());
@@ -1435,10 +1454,9 @@ fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String
             group: vec![path.to_string()],
         });
     }
-    let dll = find_pdfium(app).ok_or_else(|| "找不到 pdfium.dll".to_string())?;
     let parent = file.parent().ok_or_else(|| "文件路径无效".to_string())?;
     let (xml_by_invoice, xml_all) = collect_xml_infos(parent);
-    let info = parse_single_info(&dll, &file, &ext, &xml_by_invoice);
+    let info = parse_single_info(dll_path, &file, &ext, &xml_by_invoice);
     let target_key = path.replace('/', "\\").to_lowercase();
     let mut group = vec![path.to_string()];
     let invoice = info.invoice.trim().to_string();
@@ -1449,6 +1467,37 @@ fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String
                 if value.replace('/', "\\").to_lowercase() != target_key {
                     group.push(value);
                 }
+            }
+        }
+    }
+    // OFD 与 XML 属于同一张发票时必须同名：
+    // - OFD：以 OFD 自己的描述名称为准，同发票 XML 一起改名（与批量扫描一致）；
+    // - XML：同目录若有同发票的 OFD，则改用 OFD 的名称，避免 XML 被识别成通用「电子发票」名。
+    let mut canonical_base: Option<String> = None;
+    if ext == "ofd" {
+        canonical_base = detailed_name(&info);
+        if canonical_base.is_none() && !invoice.is_empty() {
+            for (_, xml_info) in &xml_all {
+                if xml_info.invoice.trim() == invoice {
+                    if let Some(base) = detailed_name(xml_info) {
+                        canonical_base = Some(base);
+                        break;
+                    }
+                }
+            }
+        }
+    } else if ext == "xml" && !invoice.is_empty() {
+        for (ofd_path, ofd_info) in collect_ofd_infos(parent) {
+            if ofd_info.invoice.trim() != invoice {
+                continue;
+            }
+            let value = ofd_path.to_string_lossy().to_string();
+            let key = value.replace('/', "\\").to_lowercase();
+            if key != target_key && !group.iter().any(|item| item.replace('/', "\\").to_lowercase() == key) {
+                group.push(value);
+            }
+            if canonical_base.is_none() {
+                canonical_base = detailed_name(&ofd_info);
             }
         }
     }
@@ -1499,7 +1548,7 @@ fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String
         });
     }
 
-    let Some(base) = detailed_name(&info) else {
+    let Some(base) = canonical_base.or_else(|| detailed_name(&info)) else {
         return Ok(RenameSuggest {
             new_name: String::new(),
             kind: info.kind,
@@ -1519,6 +1568,15 @@ fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String
         detail: info.detail,
         group,
     })
+}
+
+fn suggest_for_file(app: &AppHandle, path: &str) -> Result<RenameSuggest, String> {
+    let dll = if file_ext(Path::new(path)) == "pdf" {
+        Some(find_pdfium(app).ok_or_else(|| "找不到 pdfium.dll".to_string())?)
+    } else {
+        None
+    };
+    suggest_for_file_inner(path, dll.as_deref())
 }
 
 #[tauri::command]
@@ -1694,3 +1752,4 @@ pub fn rename_apply(
     }
     Ok(RenameResult { ok, failed })
 }
+

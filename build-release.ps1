@@ -1,13 +1,9 @@
-# 构建发布版安装包。
-# GNU 工具链（windres/dlltool）不兼容中文路径，因此先把源码同步到纯英文目录再构建。
+# 构建发布版安装包（原地编译，不再复制到工作区外）。
 $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
-$buildDir = "D:\mtool-build\mtool"
-$targetDir = "D:\mtool-target"
-
 $env:PATH = "$env:USERPROFILE\.cargo\bin;D:\tool\mingw\mingw64\bin;$env:PATH"
-$env:CARGO_TARGET_DIR = $targetDir
+$env:CARGO_TARGET_DIR = Join-Path $root "target"
 if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
     $env:TAURI_SIGNING_PRIVATE_KEY = Join-Path $env:USERPROFILE ".tauri\mtool.key"
 }
@@ -15,19 +11,13 @@ if (-not $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
     $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
 }
 
-New-Item -ItemType Directory -Force $buildDir | Out-Null
-robocopy $root $buildDir /MIR /XD node_modules dist target .git tmp release /XF "*.log" /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) {
-    throw "同步源码到构建目录失败，robocopy 退出码：$LASTEXITCODE"
-}
-
-Push-Location $buildDir
+Push-Location $root
 try {
     pnpm install --prefer-offline
     pnpm tauri build
     $version = (Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json).version
     $installerName = "MTool_${version}_x64-setup.exe"
-    $installer = Join-Path $targetDir "release\bundle\nsis\$installerName"
+    $installer = Join-Path $root "target\release\bundle\nsis\$installerName"
     $signature = "$installer.sig"
     $releaseDir = Join-Path $root "release"
     New-Item -ItemType Directory -Force $releaseDir | Out-Null

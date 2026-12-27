@@ -127,7 +127,22 @@ async function apply() {
       ElMessage.success(`已重命名 ${result.ok.length} 个文件`);
     }
     emit("applied");
-    await load();
+    // 改名成功后不再整目录重扫（慢，且会因主名变化再判一次）；只就地更新已改名的行。
+    const failedNames = new Set(result.failed.map((item) => item.name));
+    const dir = props.dir.replace(/[\\/]+$/, "");
+    items.value = items.value.map((item) => {
+      if (!chosen.some((choice) => choice.oldPath === item.oldPath)) return item;
+      const newName = item.newName.trim();
+      if (failedNames.has(newName)) return item;
+      return {
+        ...item,
+        oldName: newName,
+        oldPath: `${dir}\\${newName}`,
+        status: "same" as const,
+        detail: "已重命名",
+      };
+    });
+    selected.value = [];
   } catch (error) {
     ElMessage.error(`改名失败：${errorText(error)}`);
   } finally {

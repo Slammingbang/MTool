@@ -60,7 +60,7 @@ pnpm install
 .\dev.ps1
 ```
 
-`dev.ps1` 会把源码同步到纯英文构建目录 `D:\mtool-build\mtool`，因为 GNU 工具链的 `windres`、`dlltool` 不兼容中文路径。同步后会启动 `pnpm tauri dev`，前端支持 Vite HMR，Rust 改动会重新编译并重启应用。
+`dev.ps1` 会在项目目录原地执行 `pnpm install` 并启动 `pnpm tauri dev`。项目须位于纯英文路径（GNU 工具链的 `windres`、`dlltool` 不兼容中文路径），构建产物输出到 `target/`。前端支持 Vite HMR，Rust 改动会重新编译并重启应用。
 
 只调试前端时也可以直接运行：
 
@@ -82,9 +82,9 @@ pnpm build
 .\build-release.ps1
 ```
 
-脚本会同步源码、构建 NSIS 安装包，并复制到 `release` 目录。安装包文件名跟随 `package.json` 中的版本号。
+脚本在原地构建 NSIS 安装包（输出到 `target/release/bundle`），并复制到 `release` 目录。安装包文件名跟随 `package.json` 中的版本号。
 
-当前版本：`0.2.4`。
+当前版本：`0.2.5`。
 
 ## 目录结构
 

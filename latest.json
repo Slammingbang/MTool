@@ -1,15 +1,15 @@
 {
-  "version": "0.2.4",
-  "notes": "## 0.2.4 - 2026-12-25\r\n\r\n> 新增「勾选未打印」，避免重复打印旧文件。\r\n\r\n### 打印中心\r\n\r\n- 选择栏新增「勾选未打印发票」按钮。\r\n- 「选择打印发票」和「勾选未打印发票」都排除行程校验单、滴滴行程单和个人登机凭证。\r\n- 按打印历史只选未打印、打印后已更新、以及上次失败的文件。\r\n- 已成功打印且没有变化的文件自动跳过。\r\n- 文件列表新增金额列，自动识别 PDF/OFD/XML 金额，识别不出可手动修改。\r\n- 底部选择栏汇总已选文件金额，并提示待补金额的文件数量。\r\n",
-  "pub_date": "2026-12-25T05:10:35Z",
+  "version": "0.2.5",
+  "notes": "## 0.2.5 - 2026-12-27\r\n\r\n> 智能改名体验升级：预览里直接改名，识别更快更准，提示更清晰。\r\n\r\n### 打印中心\r\n\r\n- 预览弹窗里可直接编辑文件名，点「智能识别」自动填入规范名，点「保存」完成改名。\r\n- 同一张发票的 PDF/XML 会一起改名，保存前检查重名并提醒，不覆盖已有文件。\r\n- 改名成功后预览不再重新加载闪烁。\r\n\r\n### 智能改名\r\n\r\n- 修复机票行程单金额取错字段：优先取价税合计，而不是票价。\r\n- 智能识别只解析当前文件并匹配同目录 XML，不再扫描整个目录，速度更快。\r\n- 图片型 PDF 的 OCR 结果会缓存，临时图改用 JPEG，重复识别几乎瞬间完成。\r\n- 未识别出规则的文件改为明确提示：请手动改名，或联系作者添加识别模板。\r\n\r\n### 项目\r\n\r\n- 项目迁移到纯英文路径，开发与打包脚本改为原地编译。\r\n",
+  "pub_date": "2026-12-27T11:50:12Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybE9weXVhK1paRXgweEFuK1VPVDlrNUpEUnlQWnhrckRuWUU3NEhhMmZKem9reTVKL3BJZzJWbXhIMnYrOTV3OUdDQy9uOVEzQ0dFWG9aQU11Sm80NkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc1MzQ2CWZpbGU6TVRvb2xfMC4yLjRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi40Ckk5ZW01Z3Jia3NzaER4dWFQVEtyNjhCTkl1U3kwZ1RNa1lpM2ZHVDVkK0NFcWlHdmNQNDgxSG9JcTV0SG8rVDdkQXlNbWlvR1l5Rm5NRHpZR2R6MkFRPT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.4-gitee/MTool_0.2.4_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybFA2NlpZQzN5R2JiMVUrSTNLeUM1ZFlvcGtyNUR5QVFaS1RYWUtsSThnUGtCbXdzRElwTERoY2s4ajdySzdiTG5qNExkS1hIS2Y5QUY2WE1od3dpeXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzcyMTc5CWZpbGU6TVRvb2xfMC4yLjVfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi41CkoxOTBSeUNGZjQ1Z2ZCS2MvS1FxM2JhR1VTQ096QnBLWkxlTk81WENZWU53TzNXMGxKckh1WWdvcjRvYnlKckhVT1JmU3JQdi9qK01GdmcvS0djakNBPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.5-gitee/MTool_0.2.5_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybE9weXVhK1paRXgweEFuK1VPVDlrNUpEUnlQWnhrckRuWUU3NEhhMmZKem9reTVKL3BJZzJWbXhIMnYrOTV3OUdDQy9uOVEzQ0dFWG9aQU11Sm80NkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc1MzQ2CWZpbGU6TVRvb2xfMC4yLjRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi40Ckk5ZW01Z3Jia3NzaER4dWFQVEtyNjhCTkl1U3kwZ1RNa1lpM2ZHVDVkK0NFcWlHdmNQNDgxSG9JcTV0SG8rVDdkQXlNbWlvR1l5Rm5NRHpZR2R6MkFRPT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.4-gitee/MTool_0.2.4_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybFA2NlpZQzN5R2JiMVUrSTNLeUM1ZFlvcGtyNUR5QVFaS1RYWUtsSThnUGtCbXdzRElwTERoY2s4ajdySzdiTG5qNExkS1hIS2Y5QUY2WE1od3dpeXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzcyMTc5CWZpbGU6TVRvb2xfMC4yLjVfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi41CkoxOTBSeUNGZjQ1Z2ZCS2MvS1FxM2JhR1VTQ096QnBLWkxlTk81WENZWU53TzNXMGxKckh1WWdvcjRvYnlKckhVT1JmU3JQdi9qK01GdmcvS0djakNBPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.5-gitee/MTool_0.2.5_x64-setup.exe"
     }
   }
 }

@@ -157,6 +157,7 @@ export const renameCheck = (dir: string, oldPaths: string[], names: string[]) =>
   invoke<string[]>("rename_check", { dir, oldPaths, names });
 
 export const previewFile = (path: string) => invoke<PreviewData>("preview_file", { path });
+export const deleteFiles = (paths: string[]) => invoke<number>("app_delete_files", { paths });
 
 export function onPrintProgress(handler: (progress: PrintProgress) => void): Promise<UnlistenFn> {
   return listen<PrintProgress>("print-progress", (event) => handler(event.payload));

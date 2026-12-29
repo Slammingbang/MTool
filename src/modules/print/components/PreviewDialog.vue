@@ -68,6 +68,36 @@ function extOf(path: string): string {
   return match ? match[1].toLowerCase() : "";
 }
 
+function splitName(name: string): { stem: string; ext: string } {
+  const match = name.match(/^(.*)\.([A-Za-z0-9]+)$/);
+  return match ? { stem: match[1], ext: match[2] } : { stem: name, ext: "" };
+}
+
+function amountOfName(name: string): string {
+  const { stem } = splitName(name);
+  const match = stem.match(/_(\d+(?:\.\d{1,2})?)$/);
+  return match ? match[1] : "";
+}
+
+function withAmount(name: string, amount: string): string {
+  const { stem, ext } = splitName(name);
+  const suffix = ext ? `.${ext}` : "";
+  const cleaned = stem.replace(/_\d+(?:\.\d{1,2})?$/, "");
+  return amount ? `${cleaned}_${amount}${suffix}` : `${cleaned}${suffix}`;
+}
+
+const renameStem = computed(() => splitName(renameValue.value).stem);
+const renameAmount = computed(() => amountOfName(renameValue.value));
+
+function onStemInput(value: string) {
+  const ext = extOf(props.path);
+  renameValue.value = ext ? `${value}.${ext}` : value;
+}
+
+function onAmountInput(value: string) {
+  renameValue.value = withAmount(renameValue.value, value.trim());
+}
+
 
 function zoomIn() {
   zoom.value = Math.min(3, Number((zoom.value + 0.25).toFixed(2)));
@@ -252,13 +282,26 @@ watch(
     <div v-loading="loading" class="preview-body">
       <div v-if="allowRename" class="name-bar">
         <span class="name-bar-label">文件名</span>
+        <div class="name-bar-field" :title="renameValue">
+          <el-input
+            size="small"
+            class="name-bar-input"
+            :model-value="renameStem"
+            :disabled="renameApplying"
+            placeholder="输入文件名（不含后缀）"
+            @update:model-value="onStemInput"
+            @keyup.enter="applyRename"
+          />
+          <span class="name-bar-ext">.{{ extOf(props.path) }}</span>
+        </div>
+        <span class="name-bar-label">金额</span>
         <el-input
-          v-model="renameValue"
           size="small"
-          class="name-bar-input"
+          class="name-bar-amount"
+          :model-value="renameAmount"
           :disabled="renameApplying"
-          placeholder="输入文件名"
-          @keyup.enter="applyRename"
+          placeholder="无"
+          @change="onAmountInput"
         />
         <el-button size="small" :icon="MagicStick" :loading="renameLoading" @click="smartRecognize">
           智能识别
@@ -346,9 +389,28 @@ watch(
   flex: 0 0 auto;
 }
 
-.name-bar-input {
+.name-bar-field {
   flex: 1;
   min-width: 260px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.name-bar-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.name-bar-ext {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.name-bar-amount {
+  flex: 0 0 110px;
+  width: 110px;
 }
 
 .name-bar-hint {

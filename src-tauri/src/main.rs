@@ -72,6 +72,7 @@ fn main() {
             cleanup_logs(&state.paths().log_dir, state.log_retention_days());
             app.manage(state);
             build_tray(app)?;
+            cmds::ocr::init(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
             }
@@ -98,6 +99,7 @@ fn main() {
             cmds::app::app_open_url,
             cmds::app::app_open_file,
             cmds::app::app_is_dir,
+            cmds::app::app_delete_files,
             cmds::app::app_log,
             cmds::app::app_get_autostart,
             cmds::app::app_set_autostart,

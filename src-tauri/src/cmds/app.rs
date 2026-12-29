@@ -153,3 +153,41 @@ pub fn app_set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
         manager.disable().map_err(|error| error.to_string())
     }
 }
+
+/// 删除文件到回收站（可恢复）。失败不静默永久删除。
+#[tauri::command]
+pub fn app_delete_files(paths: Vec<String>) -> Result<usize, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{
+        SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE, FOF_ALLOWUNDO, FOF_NOERRORUI,
+        FOF_NOCONFIRMATION, FOF_SILENT,
+    };
+
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    let mut from: Vec<u16> = Vec::new();
+    for path in &paths {
+        if !Path::new(path).is_file() {
+            return Err(format!("文件不存在：{path}"));
+        }
+        for unit in std::ffi::OsStr::new(path).encode_wide() {
+            from.push(unit);
+        }
+        from.push(0);
+    }
+    from.push(0);
+
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16;
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if code != 0 {
+        return Err(format!("删除失败（系统错误 {code}）"));
+    }
+    if op.fAnyOperationsAborted != 0 {
+        return Err("删除被中止".to_string());
+    }
+    Ok(paths.len())
+}

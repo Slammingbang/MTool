@@ -32,7 +32,14 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      ignored: ["**/src-tauri/**"],
+      ignored: [
+        "**/src-tauri/**",
+        "**/差旅费2/**",
+        "**/测试目录/**",
+        "**/tmp/**",
+        "**/dist/**",
+        "**/target/**",
+      ],
     },
   },
 });

@@ -1,6 +1,6 @@
 [package]
 name = "mtool"
-version = "0.2.6"
+version = "0.2.7"
 description = "个人工具箱 MTool"
 authors = ["MTool"]
 edition = "2021"
@@ -25,6 +25,8 @@ image = { version = "0.25.8", default-features = false, features = ["png"] }
 regex = "1.11"
 roxmltree = "0.20"
 sha2 = "0.10"
+# 离线中文 OCR（PaddleOCR PP-OCRv6，onnxruntime 运行时加载）
+rapidocr-core = { version = "0.3.1", default-features = false, features = ["load-dynamic"] }
 windows = { version = "0.62.2", features = [
   "Foundation",
   "Foundation_Collections",

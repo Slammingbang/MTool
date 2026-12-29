@@ -336,7 +336,40 @@ fn render_pdf_preview_data_url(dll_path: &Path, path: &Path) -> Result<String, S
     Ok(format!("data:image/jpeg;base64,{}", BASE64.encode(&buffer)))
 }
 
+/// 优先 PaddleOCR（准确率高），不可用或失败时回退 Windows 系统 OCR。
 fn ocr_image(path: &Path) -> Result<String, String> {
+    let mtime = fs::metadata(path).ok().map(|meta| mtime_of(&meta)).unwrap_or(0);
+    if let Ok(cache) = ocr_text_cache().lock() {
+        if let Some((cached_mtime, text)) = cache.get(path) {
+            if *cached_mtime == mtime {
+                return Ok(text.clone());
+            }
+        }
+    }
+    let result = if crate::cmds::ocr::available() {
+        match crate::cmds::ocr::ocr_text(path) {
+            Ok(text) if !text.trim().is_empty() => Ok(text),
+            Ok(_) => windows_ocr_image(path),
+            Err(error) => {
+                eprintln!("[ocr] PaddleOCR 失败，回退系统 OCR：{error}");
+                windows_ocr_image(path)
+            }
+        }
+    } else {
+        windows_ocr_image(path)
+    };
+    if let Ok(text) = &result {
+        if let Ok(mut cache) = ocr_text_cache().lock() {
+            if cache.len() >= 32 {
+                cache.clear();
+            }
+            cache.insert(path.to_path_buf(), (mtime, text.clone()));
+        }
+    }
+    result
+}
+
+fn windows_ocr_image(path: &Path) -> Result<String, String> {
     use windows::core::HSTRING;
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::BitmapDecoder;
@@ -441,22 +474,49 @@ fn classify(text: &str) -> String {
         "滴滴行程单".to_string()
     } else if value.contains("电子发票") && value.contains("住宿") {
         "住宿发票".to_string()
+    } else if value.contains("电子发票") && (value.contains("高速公路") || value.contains("通行费")) {
+        // 「电子发票（普通发票）」版式的通行费票据归到高速票，避免与其它电子发票混在一起。
+        "高速费".to_string()
     } else if value.contains("电子发票") {
         "电子发票".to_string()
     } else if value.contains("登机牌") || value.contains("登机凭证") || value.contains("BOARDINGPASS") {
         "登机凭证".to_string()
     } else if value.contains("出差申请") || (value.contains("出差人") && value.contains("审批")) {
         "出差申请".to_string()
-    } else if value.contains("出租汽车") || value.contains("出租车") {
+    } else if value.contains("出租汽车")
+        || value.contains("出租车")
+        || value.contains("出租")
+        // 河北（及其他部分省份）出租汽车卷式发票代码固定以 1130 开头，热敏纸 OCR 常把表头认花，
+        // 用「含 1130 + 存在 12 位发票代码」兜底。
+        || (value.contains("1130") && Regex::new(r"\d{12}").unwrap().is_match(&value))
+    {
         "出租车票".to_string()
     } else if value.contains("高速公路")
         || value.contains("通行费")
         || (value.contains("机打发票") && value.contains("入口") && value.contains("出口"))
     {
-        "高速通行费发票".to_string()
+        "高速费".to_string()
+    } else if is_taxi_receipt(&value) {
+        "出租车票".to_string()
     } else {
         "未识别".to_string()
     }
+}
+
+/// 出租车卷式发票兜底判定（仅在其它类型都不命中时使用）。
+/// 热敏纸褪色时 OCR 常把「发票代码/出租汽车」认花，但固定字段组合仍在：
+/// 8 位发票号码 + 12~14 位含字母的识别码。
+fn is_taxi_receipt(value: &str) -> bool {
+    if !Regex::new(r"\d{8}").unwrap().is_match(value) {
+        return false;
+    }
+    Regex::new(r"[0-9A-Z]{12,14}")
+        .unwrap()
+        .find_iter(value)
+        .any(|m| {
+            let s = m.as_str();
+            s.chars().any(|c| c.is_ascii_alphabetic()) && s.chars().any(|c| c.is_ascii_digit())
+        })
 }
 
 fn first_cn_date(text: &str) -> String {
@@ -495,7 +555,7 @@ fn iso_date_range(text: &str) -> Option<String> {
 }
 
 fn invoice_total(text: &str) -> String {
-    let re = Regex::new(r"小写[）)]?[￥¥]?([0-9]+(?:\.[0-9]+)?)").unwrap();
+    let re = Regex::new(r"小写\s*[）)]?\s*[￥¥]?\s*([0-9]+(?:\.[0-9]+)?)").unwrap();
     if let Some(caps) = re.captures(text) {
         if let Ok(value) = caps[1].parse::<f64>() {
             return format!("{value:.2}");
@@ -535,7 +595,7 @@ fn name_from_lines(text: &str) -> String {
         "电话", "车号", "证号", "日期", "上车", "下车", "里程", "等候", "状态", "金额",
         "登机牌", "登机口", "座位号", "客票号", "身份证", "序号", "舱位", "航班号", "出发地",
         "到达地", "姓名", "审批", "详情", "记录", "评论", "系统", "电子", "凭证", "登机", "第",
-        "安检", "安检口",
+        "安检", "安检口", "航旅纵横", "电子登机凭证", "值机", "登机牌", "登机口",
     ];
     for line in text.lines() {
         let value = compact(line);
@@ -614,7 +674,7 @@ fn flight_route(text: &str, flight: &str) -> (String, String) {
 
 fn city_after_label(text: &str, label: &str) -> String {
     const BAD: &[&str] = &[
-        "安检", "安检口", "姓名", "登机牌", "航班号", "出发地", "到达地", "序号", "身份证",
+        "安检", "安检口", "航旅纵横", "电子登机凭证", "值机", "登机牌", "登机口", "姓名", "登机牌", "航班号", "出发地", "到达地", "序号", "身份证",
         "舱位", "登机口", "客票号", "常客卡", "日期", "时间",
     ];
     let lines: Vec<String> = text.lines().map(compact).collect();
@@ -639,7 +699,7 @@ fn parse_text(text: &str) -> DocInfo {
         kind: kind.clone(),
         simple: matches!(
             kind.as_str(),
-            "出租车票" | "高速通行费发票" | "出差申请" | "未识别"
+            "出租车票" | "出差申请" | "未识别"
         ),
         ..Default::default()
     };
@@ -766,7 +826,26 @@ fn parse_text(text: &str) -> DocInfo {
             }
         }
         "登机凭证" => {
-            info.name = name_from_lines(text);
+            const BAD_NAME: &[&str] = &[
+                "航班号", "座位号", "日期", "序号", "舱位", "客票号", "身份证", "常客卡",
+                "登机口", "登机时间", "安检口", "机场", "凭证", "航旅纵横", "姓名", "乘客",
+                "手机号", "电话", "备注", "提示", "二维码", "登机牌", "航班", "时间",
+                "中国航信", "航信", "纵横", "航旅", "民航", "公司", "有限", "股份", "科技",
+                "信息", "网络", "平台", "服务", "客户", "热线", "网址", "官网", "扫描",
+                "关注", "微信", "支付宝", "安全检查", "乘机", "运价", "保险", "行李",
+            ];
+            info.name = Regex::new(r"姓名[\s:：]*([\u4e00-\u9fa5]{2,4})")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .filter(|name: &String| !BAD_NAME.contains(&name.as_str()))
+                .unwrap_or_default();
+            if info.name.is_empty() {
+                let candidate = name_from_lines(text);
+                if !candidate.is_empty() && !BAD_NAME.contains(&candidate.as_str()) {
+                    info.name = candidate;
+                }
+            }
             info.vehicle = Regex::new(r"([A-Z]{2}\d{3,4})")
                 .unwrap()
                 .captures(&value)
@@ -787,9 +866,82 @@ fn parse_text(text: &str) -> DocInfo {
                 info.to = city_after_label(text, "To");
             }
         }
+        // 收费公路通行费电子票据：开票日期 8 位、金额在「(小写)」后、入口/出口站可读。
+        "高速费" => {
+            info.invoice = Regex::new(r"(?:票据号码|发票号码)[:：]?\s*(\d{6,20})")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .unwrap_or_default();
+            // 开票日期优先：先 8 位紧凑 20261228，再 2026年12月28日 / 2026-12-28。
+            // 最后才退回裸日期（部分票据只有「出口时间」）。
+            info.date = Regex::new(r"开票日期[:：]?\s*(\d{4})(\d{2})(\d{2})")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| format!("{}-{}-{}", &caps[1], &caps[2], &caps[3]))
+                .or_else(|| {
+                    Regex::new(r"开票日期[:：]?\s*(\d{4})[年\-\.](\d{1,2})[月\-\.](\d{1,2})")
+                        .unwrap()
+                        .captures(&value)
+                        .and_then(|caps| {
+                            let month = caps[2].parse::<u32>().ok()?;
+                            let day = caps[3].parse::<u32>().ok()?;
+                            Some(format!("{}-{:02}-{:02}", &caps[1], month, day))
+                        })
+                })
+                .or_else(|| {
+                    Regex::new(r"(\d{4})-(\d{2})-(\d{2})")
+                        .unwrap()
+                        .captures(&value)
+                        .map(|caps| format!("{}-{}-{}", &caps[1], &caps[2], &caps[3]))
+                })
+                .unwrap_or_default();
+            info.from = Regex::new(r"入口站[:：]?([\u4e00-\u9fa5]{2,12}?站)")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .unwrap_or_default();
+            info.to = Regex::new(r"出口站[:：]?([\u4e00-\u9fa5]{2,12}?站)")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .unwrap_or_default();
+            info.amount = invoice_total(&value);
+        }
+        "出租车票" => {
+            info.invoice = Regex::new(r"发票号码[:：]?\s*(\d{6,12})")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .unwrap_or_default();
+            info.date = Regex::new(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+                .unwrap()
+                .captures(&value)
+                .and_then(|caps| {
+                    let month = caps[2].parse::<u32>().ok()?;
+                    let day = caps[3].parse::<u32>().ok()?;
+                    Some(format!("{}-{:02}-{:02}", &caps[1], month, day))
+                })
+                .unwrap_or_default();
+            info.amount = last_money(&value);
+            info.vehicle = Regex::new(r"([\u4e00-\u9fa5][A-Z]-?[A-Z0-9]{4,6})")
+                .unwrap()
+                .captures(&value)
+                .map(|caps| caps[1].to_string())
+                .unwrap_or_default();
+        }
         _ => {}
     }
     info
+}
+
+/// 金额统一两位小数（XML/OFD 里常见 "32.0"，保证与其它票据命名一致）。
+fn normalize_amount(value: String) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    trimmed.parse::<f64>().map(|f| format!("{f:.2}")).unwrap_or_else(|_| trimmed.to_string())
 }
 
 fn parse_xml(text: &str) -> Option<DocInfo> {
@@ -826,10 +978,12 @@ fn parse_xml(text: &str) -> Option<DocInfo> {
         to: text_of("DestinationStation").unwrap_or_default(),
         // 金额优先取「价税合计/合计」，最后才回退「票价(Fare)」。
         // 机票行程单 XML 中 Fare 只是票价（不含燃油/基金等），用它会得到 660.55 而合计是 910.00。
-        amount: text_of("TotalTax-includedAmount")
-            .or_else(|| text_of("TotalAmount"))
-            .or_else(|| text_of("Fare"))
-            .unwrap_or_default(),
+        amount: normalize_amount(
+            text_of("TotalTax-includedAmount")
+                .or_else(|| text_of("TotalAmount"))
+                .or_else(|| text_of("Fare"))
+                .unwrap_or_default(),
+        ),
         seller: text_of("SellerName").unwrap_or_default(),
         buyer: text_of("BuyerName").unwrap_or_default(),
         ..Default::default()
@@ -946,10 +1100,12 @@ fn parse_ofd_attachment(text: &str) -> Option<DocInfo> {
         vehicle,
         from: compact(&get("DepartureStation").unwrap_or_default()),
         to: compact(&get("DestinationStation").unwrap_or_default()),
-        amount: get("TotalAmount")
-            .or_else(|| get("Fare"))
-            .or_else(|| get("TotalTax-includedAmount"))
-            .unwrap_or_default(),
+        amount: normalize_amount(
+            get("TotalAmount")
+                .or_else(|| get("Fare"))
+                .or_else(|| get("TotalTax-includedAmount"))
+                .unwrap_or_default(),
+        ),
         seller: get("Carrier")
             .or_else(|| get("SellerName"))
             .unwrap_or_default(),
@@ -973,14 +1129,32 @@ fn parse_ofd(path: &Path) -> Option<DocInfo> {
 }
 
 fn detailed_name(info: &DocInfo) -> Option<String> {
+    // 滴滴的行程单 / 电子发票（含同名 XML）属于同一笔业务，名称统一为「滴滴_日期_金额」。
+    let is_didi = info.kind == "滴滴行程单"
+        || info.seller.contains("滴滴")
+        || info.name.contains("滴滴");
+    if is_didi && !info.date.is_empty() && !info.amount.is_empty() {
+        let subtype = if info.kind == "滴滴行程单" { "行程单" } else { "发票" };
+        return Some(format!("滴滴_{}_{}_{}", subtype, info.date, info.amount));
+    }
     let mut parts = vec![info.kind.clone()];
     match info.kind.as_str() {
-        "火车票" | "机票" => {
+        "火车票" => {
             parts.extend([
                 info.date.clone(),
                 info.name.clone(),
                 info.vehicle.clone(),
                 route(&info.from, &info.to),
+                info.amount.clone(),
+            ]);
+        }
+        "机票" => {
+            parts.push("行程单".to_string());
+            parts.extend([
+                info.date.clone(),
+                info.name.clone(),
+                info.vehicle.clone(),
+                city_route(&info.from, &info.to),
                 info.amount.clone(),
             ]);
         }
@@ -1007,12 +1181,20 @@ fn detailed_name(info: &DocInfo) -> Option<String> {
         "住宿发票" => {
             parts.extend([info.date.clone(), info.seller.clone(), info.amount.clone()]);
         }
+        "高速费" => {
+            parts.extend([
+                info.date.clone(),
+                route(&info.from, &info.to),
+                info.amount.clone(),
+            ]);
+        }
         "登机凭证" => {
+            parts = vec!["机票".to_string(), "登机凭证".to_string()];
             parts.extend([
                 info.date.clone(),
                 info.name.clone(),
                 info.vehicle.clone(),
-                route(&info.from, &info.to),
+                city_route(&info.from, &info.to),
             ]);
         }
         _ => return None,
@@ -1026,6 +1208,51 @@ fn detailed_name(info: &DocInfo) -> Option<String> {
         return None;
     }
     Some(parts.join("_"))
+}
+
+/// 机场名缩成城市：优先按空格切分，其次常见城市前缀，最后去掉末尾机场专名（2 字）。
+fn city_only(name: &str) -> String {
+    let value = name.trim();
+    if value.is_empty() {
+        return String::new();
+    }
+    if let Some((city, rest)) = value.split_once(' ') {
+        if !city.trim().is_empty() && !rest.trim().is_empty() {
+            return city.trim().to_string();
+        }
+    }
+    const CITIES: &[&str] = &[
+        "乌鲁木齐", "呼和浩特", "哈尔滨", "石家庄", "西双版纳", "鄂尔多斯", "克拉玛依", "张家界",
+        "秦皇岛", "张家口", "驻马店", "攀枝花", "景德镇", "连云港", "牡丹江", "佳木斯", "齐齐哈尔",
+        "北京", "上海", "天津", "重庆", "广州", "深圳", "成都", "杭州", "南京", "武汉", "西安",
+        "昆明", "大连", "青岛", "厦门", "福州", "南宁", "桂林", "贵阳", "兰州", "银川", "西宁",
+        "拉萨", "济南", "郑州", "长沙", "合肥", "南昌", "太原", "沈阳", "长春", "宁波", "温州",
+        "无锡", "苏州", "常州", "徐州", "烟台", "威海", "珠海", "汕头", "湛江", "海口", "三亚",
+        "丽江", "大理", "绵阳", "南充", "宜宾", "遵义", "柳州", "北海", "泉州", "莆田", "赣州",
+        "宜昌", "襄阳", "洛阳", "开封", "新乡", "南阳", "包头", "赤峰", "通辽", "运城", "大同",
+    ];
+    let mut cities: Vec<&str> = CITIES.to_vec();
+    cities.sort_by_key(|c| std::cmp::Reverse(c.chars().count()));
+    for city in cities {
+        if value.starts_with(city) {
+            return city.to_string();
+        }
+    }
+    let chars: Vec<char> = value.chars().collect();
+    if chars.len() > 2 {
+        chars[..chars.len() - 2].iter().collect()
+    } else {
+        value.to_string()
+    }
+}
+
+fn city_route(from: &str, to: &str) -> String {
+    match (from.is_empty(), to.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => city_only(from),
+        (true, false) => city_only(to),
+        (false, false) => format!("{}-{}", city_only(from), city_only(to)),
+    }
 }
 
 fn route(from: &str, to: &str) -> String {
@@ -1069,6 +1296,9 @@ pub(crate) fn amount_for_file(app: &AppHandle, path: &Path) -> Option<f64> {
         let dll = find_pdfium(app)?;
         let text = extract_pdf_text(&dll, path)?;
         Some(parse_text(&text))
+    } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+        // 图片（如出租车票照片）走 OCR 取金额；结果按文件缓存。
+        ocr_image(path).ok().map(|text| parse_text(&text))
     } else {
         None
     };
@@ -1266,12 +1496,29 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
                 detail = "未识别到文件类型".to_string();
             }
         } else if candidate.info.simple {
-            let current = simple_index.entry(candidate.info.kind.clone()).or_insert_with(|| {
-                existing_max.get(&candidate.info.kind).copied().unwrap_or(0)
-            });
-            *current += 1;
-            new_name = format!("{}{}.{}", candidate.info.kind, current, candidate.ext);
-            status = "ocr".to_string();
+            if candidate.info.kind == "出租车票"
+                && !(candidate.info.date.is_empty() && candidate.info.amount.is_empty())
+            {
+                let mut parts = vec!["出租车票".to_string()];
+                if !candidate.info.date.is_empty() {
+                    parts.push(candidate.info.date.clone());
+                }
+                if !candidate.info.amount.is_empty() {
+                    parts.push(candidate.info.amount.clone());
+                }
+                let base = parts.join("_");
+                new_name = unique_target(&root, &base, &candidate.ext, &candidate.old_path, &mut used_targets);
+                if new_name == candidate.old_name {
+                    status = "same".to_string();
+                }
+            } else {
+                let current = simple_index.entry(candidate.info.kind.clone()).or_insert_with(|| {
+                    existing_max.get(&candidate.info.kind).copied().unwrap_or(0)
+                });
+                *current += 1;
+                new_name = format!("{}{}.{}", candidate.info.kind, current, candidate.ext);
+                status = "ocr".to_string();
+            }
         } else if let Some(base) = forced_base.get(&idx) {
             new_name = unique_target(&root, base, &candidate.ext, &candidate.old_path, &mut used_targets);
             if new_name == candidate.old_name {
@@ -1521,6 +1768,24 @@ fn suggest_for_file_inner(path: &str, dll_path: Option<&Path>) -> Result<RenameS
     }
 
     if info.simple {
+        if info.kind == "出租车票" && !(info.date.is_empty() && info.amount.is_empty()) {
+            let mut parts = vec!["出租车票".to_string()];
+            if !info.date.is_empty() {
+                parts.push(info.date.clone());
+            }
+            if !info.amount.is_empty() {
+                parts.push(info.amount.clone());
+            }
+            let new_name = format!("{}.{}", parts.join("_"), ext);
+            let status = if new_name == current_name { "same" } else { "ready" };
+            return Ok(RenameSuggest {
+                new_name,
+                kind: info.kind,
+                status: status.to_string(),
+                detail: info.detail,
+                group,
+            });
+        }
         let pattern = simple_pattern(&info.kind);
         let new_name = if pattern.is_match(&current_stem) {
             current_name.clone()
@@ -1752,4 +2017,3 @@ pub fn rename_apply(
     }
     Ok(RenameResult { ok, failed })
 }
-

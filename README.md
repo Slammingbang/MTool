@@ -84,7 +84,7 @@ pnpm build
 
 脚本在原地构建 NSIS 安装包（输出到 `target/release/bundle`），并复制到 `release` 目录。安装包文件名跟随 `package.json` 中的版本号。
 
-当前版本：`0.2.6`。
+当前版本：`0.2.7`。
 
 ## 目录结构
 

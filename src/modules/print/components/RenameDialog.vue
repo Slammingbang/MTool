@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { MagicStick, Refresh } from "@element-plus/icons-vue";
-import { renameApply, renameScan, type RenameItem } from "../api";
+import { deleteFiles, renameApply, renameScan, type RenameItem } from "../api";
 import PreviewDialog from "./PreviewDialog.vue";
 
 const props = defineProps<{
@@ -52,6 +52,38 @@ function onSelectionChange(rows: RenameItem[]) {
   selected.value = rows.map((row) => row.oldPath);
 }
 
+function splitName(name: string): { stem: string; ext: string } {
+  const match = name.match(/^(.*)\.([A-Za-z0-9]+)$/);
+  return match ? { stem: match[1], ext: match[2] } : { stem: name, ext: "" };
+}
+
+function stemOfName(name: string): string {
+  return splitName(name).stem;
+}
+
+function extOfPath(path: string): string {
+  const match = path.match(/\.([A-Za-z0-9]+)$/);
+  return match ? match[1] : "";
+}
+
+function amountOfName(name: string): string {
+  const { stem } = splitName(name);
+  const match = stem.match(/_(\d+(?:\.\d{1,2})?)$/);
+  return match ? match[1] : "";
+}
+
+function withAmount(name: string, amount: string): string {
+  const { stem, ext } = splitName(name);
+  const suffix = ext ? `.${ext}` : "";
+  const cleaned = stem.replace(/_\d+(?:\.\d{1,2})?$/, "");
+  return amount ? `${cleaned}_${amount}${suffix}` : `${cleaned}${suffix}`;
+}
+
+function updateStem(row: any, value: string) {
+  const ext = extOfPath(row.oldPath);
+  row.newName = ext ? `${value}.${ext}` : value;
+}
+
 function statusLabel(row: any): string {
   return statusLabels[row.status as RenameItem["status"]] ?? "需确认";
 }
@@ -83,6 +115,26 @@ function errorText(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
   return String(error ?? "未知错误");
+}
+
+async function removeRow(row: any) {
+  try {
+    await ElMessageBox.confirm(`删除「${row.oldName}」？文件会移到回收站。`, "删除文件", {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+    });
+  } catch {
+    return;
+  }
+  try {
+    await deleteFiles([row.oldPath]);
+    items.value = items.value.filter((item) => item.oldPath !== row.oldPath);
+    selected.value = selected.value.filter((path) => path !== row.oldPath);
+    ElMessage.success("已删除");
+  } catch (error) {
+    ElMessage.error(`删除失败：${errorText(error)}`);
+  }
 }
 
 function openPreview(path: string) {
@@ -189,25 +241,41 @@ watch(
       @selection-change="onSelectionChange"
     >
       <el-table-column type="selection" width="46" :selectable="canSelect" />
-      <el-table-column label="原文件名" min-width="220">
+      <el-table-column label="原文件名" min-width="200">
         <template #default="{ row }">
           <button type="button" class="old-name name-link" :title="row.oldPath" @click="openPreview(row.oldPath)">
             {{ row.oldName }}
           </button>
         </template>
       </el-table-column>
-      <el-table-column label="类型" width="105">
+      <el-table-column label="类型" width="90">
         <template #default="{ row }">
           <el-tag size="small" effect="light" round>{{ row.kind }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="新文件名" min-width="360">
+      <el-table-column label="新文件名" min-width="400">
+        <template #default="{ row }">
+          <div class="name-edit-row" :title="row.newName">
+            <el-input
+              size="small"
+              class="name-edit-input"
+              :model-value="stemOfName(row.newName)"
+              :disabled="row.status === 'duplicate'"
+              :placeholder="row.status === 'manual' ? '请输入文件名（不含后缀）' : ''"
+              @update:model-value="(value: string) => updateStem(row, value)"
+            />
+            <span class="name-ext">.{{ extOfPath(row.oldPath) }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="金额" width="110">
         <template #default="{ row }">
           <el-input
-            v-model="row.newName"
             size="small"
+            :model-value="amountOfName(row.newName)"
             :disabled="row.status === 'duplicate'"
-            :placeholder="row.status === 'manual' ? '请输入新文件名' : ''"
+            placeholder="无"
+            @change="(value: string) => (row.newName = withAmount(row.newName, value.trim()))"
           />
         </template>
       </el-table-column>
@@ -221,6 +289,11 @@ watch(
       <el-table-column label="说明" min-width="180">
         <template #default="{ row }">
           <span class="detail-text" :title="row.detail">{{ row.detail || "—" }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="72" align="center">
+        <template #default="{ row }">
+          <el-button link type="danger" size="small" @click.stop="removeRow(row)">删除</el-button>
         </template>
       </el-table-column>
       <template #empty>
@@ -301,6 +374,23 @@ watch(
 
 .name-link:hover {
   text-decoration: underline;
+}
+
+.name-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.name-edit-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.name-ext {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-faint);
 }
 
 .detail-text {

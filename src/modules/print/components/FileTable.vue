@@ -17,6 +17,7 @@ const emit = defineEmits<{
   setAll: [value: boolean];
   previewFile: [path: string];
   updateAmount: [path: string, value: number | null];
+  deleteFile: [path: string];
 }>();
 
 function onAmountChange(path: string, event: Event) {
@@ -107,6 +108,11 @@ function rowClass({ row }: { row: PdfItem }): string {
           {{ statuses[row.path].text }}
         </el-tag>
         <span v-else class="muted">—</span>
+      </template>
+    </el-table-column>
+    <el-table-column label="操作" width="72" align="center">
+      <template #default="{ row }">
+        <el-button link type="danger" size="small" @click.stop="emit('deleteFile', row.path)">删除</el-button>
       </template>
     </el-table-column>
     <template #empty>

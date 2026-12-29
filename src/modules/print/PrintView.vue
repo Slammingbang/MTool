@@ -15,7 +15,7 @@ import RenameDialog from "./components/RenameDialog.vue";
 import PreviewDialog from "./components/PreviewDialog.vue";
 import { usePrintStore } from "../../stores/print";
 import { isTauriRuntime } from "../../lib/tauri";
-import { isDirectory, onPrintProgress } from "./api";
+import { deleteFiles, isDirectory, onPrintProgress } from "./api";
 import type { DuplexMode } from "../../lib/config";
 
 const store = usePrintStore();
@@ -99,6 +99,26 @@ function openPreview(path: string) {
   previewOpen.value = true;
 }
 
+async function onDeleteFile(path: string) {
+  const name = path.replace(/^.*[\\/]/, "");
+  try {
+    await ElMessageBox.confirm(`删除「${name}」？文件会移到回收站，可从回收站恢复。`, "删除文件", {
+      type: "warning",
+      confirmButtonText: "删除",
+      cancelButtonText: "取消",
+    });
+  } catch {
+    return;
+  }
+  try {
+    await deleteFiles([path]);
+    ElMessage.success(`已删除 ${name}`);
+    await store.scan();
+  } catch (error) {
+    ElMessage.error(`删除失败：${errorText(error)}`);
+  }
+}
+
 function onPreviewRenamed(_oldPath: string, newPath: string) {
   previewPath.value = newPath;
   void store.scan();
@@ -106,6 +126,18 @@ function onPreviewRenamed(_oldPath: string, newPath: string) {
 
 function isPrintInvoice(file: { printable?: boolean; name: string }): boolean {
   return isPrintableItem(file) && !/个人登机|个人登记|登机凭证|登机牌|行程校验单|滴滴.*行程/.test(file.name);
+}
+
+function selectForAmountStat() {
+  const paths = store.files
+    .filter((file) => isPrintInvoice(file) || /^出租车票/.test(file.name))
+    .map((file) => file.path);
+  store.selected = paths;
+  if (paths.length) {
+    ElMessage.success(`已勾选 ${paths.length} 个（打印发票 + 出租车票）`);
+  } else {
+    ElMessage.info("没有可统计的文件");
+  }
 }
 
 function selectPrintInvoices() {
@@ -332,6 +364,7 @@ onUnmounted(() => {
             @set-all="store.setAll"
             @preview-file="openPreview"
             @update-amount="store.setAmount"
+            @delete-file="onDeleteFile"
           />
         </div>
         <footer class="selection-bar">
@@ -342,6 +375,7 @@ onUnmounted(() => {
           </span>
           <span class="spacer" />
           <el-button link @click="store.setAll(true)">全选</el-button>
+          <el-button size="small" type="primary" plain @click="selectForAmountStat">勾选统计金额</el-button>
           <el-button size="small" type="primary" plain @click="selectPrintInvoices">选择打印发票</el-button>
           <el-button size="small" plain @click="selectUnprinted">勾选未打印发票</el-button>
           <el-button link @click="store.invert()">反选</el-button>

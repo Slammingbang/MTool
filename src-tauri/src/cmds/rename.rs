@@ -154,7 +154,7 @@ fn hash_file(path: &Path) -> Option<String> {
     Some(format!("{:x}", hasher.finalize()))
 }
 
-fn find_pdfium(app: &AppHandle) -> Option<PathBuf> {
+pub(crate) fn find_pdfium(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(resource_dir) = app.path().resource_dir() {
         let candidate = resource_dir.join("bin").join("pdfium.dll");
         if candidate.is_file() {
@@ -175,7 +175,7 @@ fn find_pdfium(app: &AppHandle) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-fn pdfium_from_path(dll_path: &Path) -> Result<&'static Pdfium, String> {
+pub(crate) fn pdfium_from_path(dll_path: &Path) -> Result<&'static Pdfium, String> {
     static INSTANCE: OnceLock<Result<Pdfium, String>> = OnceLock::new();
     INSTANCE
         .get_or_init(|| {
@@ -1908,14 +1908,33 @@ fn preview_file_sync(app: &AppHandle, path: String) -> Result<PreviewData, Strin
             text: None,
         });
     }
-    if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
+    if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "bmp" | "gif" | "webp") {
         let bytes = fs::read(&path).map_err(|error| format!("读取图片失败：{error}"))?;
-        let mime = if ext == "png" { "image/png" } else { "image/jpeg" };
+        let mime = match ext.as_str() {
+            "png" => "image/png",
+            "gif" => "image/gif",
+            "bmp" => "image/bmp",
+            "webp" => "image/webp",
+            _ => "image/jpeg",
+        };
         return Ok(PreviewData {
             kind: "image".to_string(),
             name,
             data_url: Some(format!("data:{mime};base64,{}", BASE64.encode(bytes))),
             text: None,
+        });
+    }
+    if matches!(
+        ext.as_str(),
+        "txt" | "csv" | "log" | "json" | "md" | "ini" | "yaml" | "yml"
+    ) {
+        let bytes = fs::read(&path).map_err(|error| format!("读取文本失败：{error}"))?;
+        let text = String::from_utf8_lossy(&bytes);
+        return Ok(PreviewData {
+            kind: "text".to_string(),
+            name,
+            data_url: None,
+            text: Some(text.chars().take(200_000).collect()),
         });
     }
     if ext == "xml" {

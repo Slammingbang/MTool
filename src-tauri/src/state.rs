@@ -66,6 +66,14 @@ pub fn default_config() -> Value {
                 "copies": 1,
                 "duplex": "simplex",
                 "amountOverrides": {}
+            },
+            "convert": {
+                "lastDir": "",
+                "lastOperation": "office2pdf",
+                "imageFormat": "png",
+                "dpi": 300,
+                "overwrite": false,
+                "customDir": false
             }
         }
     })

@@ -116,6 +116,10 @@ fn main() {
             cmds::rename::rename_suggest,
             cmds::rename::rename_check,
             cmds::rename::preview_file,
+            cmds::convert::convert_engine_status,
+            cmds::convert::convert_probe,
+            cmds::convert::convert_ensure_dir,
+            cmds::convert::convert_run,
         ])
         .run(tauri::generate_context!())
         .expect("启动个人工具箱失败");

@@ -16,6 +16,13 @@ export const modules: ToolModule[] = [
     component: () => import("./print/PrintView.vue"),
   },
   {
+    id: "convert",
+    name: "文件转换",
+    icon: "DocumentCopy",
+    order: 20,
+    component: () => import("./convert/ConvertView.vue"),
+  },
+  {
     id: "settings",
     name: "设置",
     icon: "Setting",

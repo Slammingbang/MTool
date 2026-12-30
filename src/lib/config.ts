@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type ThemeMode = "system" | "light" | "dark";
 export type DuplexMode = "simplex" | "duplexlong" | "duplexshort";
+export type ConvertImageFormat = "png" | "jpg";
 
 export interface UiConfig {
   theme: ThemeMode;
@@ -19,10 +20,21 @@ export interface PrintModuleConfig {
   amountOverrides: Record<string, number>;
 }
 
+export interface ConvertModuleConfig {
+  lastDir: string;
+  lastOperation: string;
+  imageFormat: ConvertImageFormat;
+  dpi: number;
+  overwrite: boolean;
+  /** 用户是否手动指定过输出目录；false 时默认用数据目录下的 convert 子文件夹。 */
+  customDir: boolean;
+}
+
 export interface AppConfig {
   ui: UiConfig;
   modules: {
     print: PrintModuleConfig;
+    convert: ConvertModuleConfig;
     [key: string]: unknown;
   };
 }
@@ -42,6 +54,14 @@ export const defaultConfig: AppConfig = {
       copies: 1,
       duplex: "simplex",
       amountOverrides: {},
+    },
+    convert: {
+      lastDir: "",
+      lastOperation: "office2pdf",
+      imageFormat: "png",
+      dpi: 300,
+      overwrite: false,
+      customDir: false,
     },
   },
 };
@@ -65,6 +85,26 @@ export function mergeConfig(raw: Partial<AppConfig> | null | undefined): AppConf
   ) {
     base.modules.print.amountOverrides = {};
   }
+  const convert = (raw.modules?.convert ?? {}) as Partial<ConvertModuleConfig>;
+  base.modules.convert = { ...base.modules.convert, ...convert };
+  if (!["png", "jpg"].includes(base.modules.convert.imageFormat)) {
+    base.modules.convert.imageFormat = "png";
+  }
+  const storedDpi = Number(convert.dpi);
+  // 旧版本默认 150 DPI，统一迁移到新的默认 300 DPI。
+  base.modules.convert.dpi = storedDpi === 150 ? 300 : clampDpi(storedDpi);
+  if (typeof base.modules.convert.overwrite !== "boolean") {
+    base.modules.convert.overwrite = false;
+  }
+  if (!base.modules.convert.lastOperation || typeof base.modules.convert.lastOperation !== "string") {
+    base.modules.convert.lastOperation = "office2pdf";
+  }
+  if (typeof base.modules.convert.lastDir !== "string") {
+    base.modules.convert.lastDir = "";
+  }
+  if (typeof base.modules.convert.customDir !== "boolean") {
+    base.modules.convert.customDir = false;
+  }
   return base;
 }
 
@@ -76,6 +116,11 @@ export function clampCopies(value: number): number {
 export function clampDays(value: number): number {
   if (!Number.isFinite(value)) return 7;
   return Math.min(365, Math.max(1, Math.round(value)));
+}
+
+export function clampDpi(value: number): number {
+  if (!Number.isFinite(value)) return 300;
+  return Math.min(600, Math.max(72, Math.round(value)));
 }
 
 export async function loadConfig(): Promise<AppConfig> {

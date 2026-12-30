@@ -1,15 +1,15 @@
 {
-  "version": "0.2.7",
-  "notes": "## 0.2.7 - 2026-12-29\r\n\r\n> 中文票据识别换用离线 PaddleOCR，金额/日期识别明显提升。\r\n\r\n### 智能改名\r\n\r\n- 图片与扫描版 PDF 的 OCR 改用 PaddleOCR（PP-OCRv6 离线模型），热敏纸出租车票也能识别金额、日期、发票号。\r\n- 出租车票按「日期 + 金额」命名，例如 `出租车票_2026-12-01_91.80.jpg`；两者都识别不到时回退序号命名。\r\n- 滴滴按子类型命名：`滴滴_行程单_日期_金额`、`滴滴_发票_日期_金额`，电子发票与其 XML 同名。\r\n- 机票统一命名为 `机票_行程单_日期_姓名_航班_城市-城市_金额`，航程从完整机场名缩为城市。\r\n- 登机凭证归入机票子类型：`机票_登机凭证_日期_航班_城市`。\r\n- 高速通行费发票统一改名为「高速费」，XML 与 PDF 按发票号同名；命名带 日期 + 入口站-出口站 + 金额。\r\n- OCR 结果按「文件 + 修改时间」缓存，重复识别不再重跑。\r\n- 智能改名列表完整显示新文件名，只编辑主名（后缀固定），可直接编辑金额。\r\n- 预览与改名支持编辑主名和金额，后缀固定。\r\n- 未识别出规则的文件给出明确提示，可手动改名或联系作者添加模板。\r\n\r\n### 打印中心\r\n\r\n- 主列表与智能改名列表新增「删除」，确认后移到回收站，可恢复。\r\n- 新增「勾选统计金额」按钮，一次勾选打印发票与出租车票并汇总金额。\r\n- 主列表金额列支持图片 OCR 取金额。\r\n\r\n### 其他\r\n\r\n- 安装包体积增大约 45MB（内置 onnxruntime 与 OCR 模型，完全离线，不联网）。\r\n- 开发模式脚本支持 `-Release` 开关；vite 忽略测试目录，消除 EBUSY 告警。\r\n",
-  "pub_date": "2026-12-29T03:06:09Z",
+  "version": "0.2.8",
+  "notes": "## 0.2.8 - 2026-12-30\r\n\r\n> 新增「文件转换」模块，常见文档与图片格式一键互转，全程离线。\r\n\r\n### 文件转换\r\n\r\n- 新增「文件转换」模块，侧栏独立入口，支持批量拖入或选择文件。\r\n- 文档转 PDF：Word、Excel、PowerPoint 及 RTF、TXT、ODT 等通过本机 Office 导出为 PDF。\r\n- PDF 转 Word：用本机 Word 打开 PDF，另存为可编辑的 `.docx`。\r\n- PDF 转图片：按页导出为 PNG 或 JPG，默认 300 DPI，可选 72–600 DPI。\r\n- 图片转 PDF：PNG、JPG、BMP、GIF 多张图片合并为一个 PDF。\r\n- PDF 转文本：提取 PDF 中的纯文字。\r\n- 统一输出目录，记住上次目录与设置；支持覆盖或自动改名，避免误删同名文件。\r\n- 默认输出到「本地数据」目录下的 `convert` 子文件夹，也可自选目录并记住。\r\n- 转换结果可在应用内预览：点文件名预览原文件，点结果预览转换后的文件（PDF、图片、文本等）。\r\n- 结果列表的删除按钮会把该行转换出的成品移到回收站（原文件不受影响，可恢复）。\r\n- 转换进度实时显示，完成后可直接打开结果文件或所在目录。\r\n- 文档类转换依赖本机 Microsoft Office（Word / Excel / PowerPoint），其余功能纯本地处理。\r\n\r\n### 其他\r\n\r\n- 新增转换模块配置项（输出目录、图片格式、DPI、覆盖策略），随设置持久化。",
+  "pub_date": "2026-12-30T09:27:51Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEZtaTBySGpUUDFBQWVwdTdVdHdjam00RFM3RDRWWm9rZ0FBU2pjeGJhK1BwT3VEdjFCM1FPdmVxZ0NBZlFKaUZlY0kxc2F6SGtQaXdQalJtd0tUQUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTEzNTYyCWZpbGU6TVRvb2xfMC4yLjdfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi43Ckk3U1JLWFd4K1dPU09RbERTYkZGaXZjUU1TeWRrc1J1VzBWZTZSY05Qb1VGZHJ2bEU3U3lwYklQRXlhdnhveTF4a3loS0E0cGFPUGpUajFabXFaVEJ3PT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.7-gitee/MTool_0.2.7_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElDZ2RaWGpqQVk3NlZvSkpWSDk2S2ZIUnV5aytCZ1RtT2JPUHFNV2dpeUFwT3BZT1FqZ2o5Uk9IMkZOUTNmelZkeUdmWUV5YzlQb3dwMlZIeE9ZK1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjIyODY0CWZpbGU6TVRvb2xfMC4yLjhfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi44CkNvQ0g2UE9FK2ZYMWtsZWJJNW1Ra2FjQVBHOE5xMEJsd3gzTitvOVZOWmM2cjk2YTI1ZXIzVEQ4S3pkNys1OEhUU2VYbmlhdUZhRlg4V0RlWS9WRERBPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.8-gitee/MTool_0.2.8_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEZtaTBySGpUUDFBQWVwdTdVdHdjam00RFM3RDRWWm9rZ0FBU2pjeGJhK1BwT3VEdjFCM1FPdmVxZ0NBZlFKaUZlY0kxc2F6SGtQaXdQalJtd0tUQUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTEzNTYyCWZpbGU6TVRvb2xfMC4yLjdfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi43Ckk3U1JLWFd4K1dPU09RbERTYkZGaXZjUU1TeWRrc1J1VzBWZTZSY05Qb1VGZHJ2bEU3U3lwYklQRXlhdnhveTF4a3loS0E0cGFPUGpUajFabXFaVEJ3PT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.7-gitee/MTool_0.2.7_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElDZ2RaWGpqQVk3NlZvSkpWSDk2S2ZIUnV5aytCZ1RtT2JPUHFNV2dpeUFwT3BZT1FqZ2o5Uk9IMkZOUTNmelZkeUdmWUV5YzlQb3dwMlZIeE9ZK1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjIyODY0CWZpbGU6TVRvb2xfMC4yLjhfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi44CkNvQ0g2UE9FK2ZYMWtsZWJJNW1Ra2FjQVBHOE5xMEJsd3gzTitvOVZOWmM2cjk2YTI1ZXIzVEQ4S3pkNys1OEhUU2VYbmlhdUZhRlg4V0RlWS9WRERBPT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.8-gitee/MTool_0.2.8_x64-setup.exe"
     }
   }
 }

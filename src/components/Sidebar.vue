@@ -7,6 +7,7 @@ import { ElNotification } from "element-plus";
 import {
   Bell,
   Document,
+  DocumentCopy,
   Expand,
   Fold,
   FolderOpened,
@@ -32,13 +33,14 @@ const iconMap: Record<string, Component> = {
   FolderOpened,
   Picture,
   Document,
+  DocumentCopy,
   Menu: MenuIcon,
 };
 
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.2.7");
+const version = ref("0.2.8");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
 const updateHint = ref("");
@@ -273,4 +275,3 @@ onMounted(async () => {
   letter-spacing: 0.04em;
 }
 </style>
-

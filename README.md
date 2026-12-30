@@ -1,6 +1,6 @@
 # 个人工具箱 MTool
 
-Windows 单机离线个人工具箱。当前内置「打印中心」，用于集中管理、预览、打印和改名发票及其他票据文件。
+Windows 单机离线个人工具箱。当前内置「打印中心」与「文件转换」，用于集中管理、预览、打印和改名发票，以及 PDF、Word、Excel、PPT、图片等常见格式互转。
 
 ## 功能
 
@@ -25,6 +25,16 @@ Windows 单机离线个人工具箱。当前内置「打印中心」，用于集
 - 登机凭证使用详细命名；普通图片按类型和序号命名，例如 `出租车票1.jpg`。
 - 改名只在用户确认后执行，不改动文件内容，只修改文件名。
 
+### 文件转换
+
+- 文档转 PDF：Word、Excel、PowerPoint 及 RTF、TXT、ODT 等导出为 PDF（依赖本机 Microsoft Office）。
+- PDF 转 Word：用本机 Word 打开 PDF，另存为可编辑的 `.docx`。
+- PDF 转图片：按页导出为 PNG / JPG，默认 300 DPI（可调 72–600）。
+- 图片转 PDF：PNG、JPG、BMP、GIF 多张图片合并为一个 PDF。
+- PDF 转文本：提取 PDF 中的纯文字。
+- 支持批量拖入、统一输出目录、记住上次设置；进度实时显示，完成后可直接打开结果文件或目录。
+- 默认输出到「本地数据」目录下的 `convert` 子文件夹；点文件名或结果可在应用内预览（PDF、图片、文本等）。
+
 ### 设置
 
 - 浅色、深色、跟随系统主题。
@@ -42,6 +52,9 @@ Windows 单机离线个人工具箱。当前内置「打印中心」，用于集
 - SumatraPDF：PDF 打印
 - WPS：OFD 打印和外部预览
 - Windows.Media.Ocr：图片离线 OCR
+- Microsoft Office COM：Word / Excel / PowerPoint 文档与 PDF 互转
+- pdfium：PDF 页面渲染与文字提取
+- lopdf：图片合成 PDF
 
 ## 开发
 
@@ -84,7 +97,7 @@ pnpm build
 
 脚本在原地构建 NSIS 安装包（输出到 `target/release/bundle`），并复制到 `release` 目录。安装包文件名跟随 `package.json` 中的版本号。
 
-当前版本：`0.2.7`。
+当前版本：`0.2.8`。
 
 ## 目录结构
 
@@ -95,12 +108,13 @@ pnpm build
 │  ├─ lib/                   配置、更新、公告解析
 │  ├─ modules/               工具模块
 │  │  ├─ print/              打印中心
+│  │  ├─ convert/            文件转换
 │  │  └─ settings/           设置
 │  └─ stores/                Pinia 状态
 ├─ src-tauri/                Tauri / Rust
 │  ├─ bin/                   SumatraPDF、PDFium
 │  ├─ icons/                 应用图标
-│  └─ src/cmds/              打印、改名、应用命令
+│  └─ src/cmds/              打印、改名、转换、应用命令
 ├─ CHANGELOG.md              版本更新记录，也是应用内公告的数据源
 ├─ dev.ps1                   开发模式
 └─ build-release.ps1         发布打包
@@ -131,4 +145,3 @@ pnpm build
 ## 相关文档
 
 - [CHANGELOG.md](CHANGELOG.md)：版本更新记录
-

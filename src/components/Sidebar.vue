@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
-import { ElNotification } from "element-plus";
 import {
   Bell,
   Document,
@@ -40,7 +39,7 @@ const iconMap: Record<string, Component> = {
 const mainModules = activeModules().filter((module) => module.id !== "settings");
 const collapsed = computed(() => app.config.ui.sidebarCollapsed);
 const activeId = computed(() => String(route.path.split("/")[1] ?? ""));
-const version = ref("0.2.8");
+const version = ref("0.2.9");
 const updateOpen = ref(false);
 const announcementOpen = ref(false);
 const updateHint = ref("");
@@ -50,13 +49,9 @@ async function autoCheckUpdate() {
     const update = await check({ timeout: 15000 });
     if (!update) return;
     updateHint.value = update.version;
-    ElNotification({
-      title: "发现新版本",
-      message: `MTool v${update.version} 可更新，点左下角「检查更新」即可在软件内升级。`,
-      type: "info",
-      duration: 8000,
-    });
-    await update.close();
+    await update.close().catch(() => undefined);
+    // 启动时发现新版本直接弹更新窗口，用户点「立即更新」即可下载安装。
+    updateOpen.value = true;
   } catch {
     /* 自动检查失败不打扰用户 */
   }

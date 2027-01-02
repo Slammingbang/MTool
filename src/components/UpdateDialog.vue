@@ -82,6 +82,7 @@ watch(
   (open) => {
     if (open) void runCheck();
   },
+  { immediate: true },
 );
 </script>
 

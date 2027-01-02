@@ -1,6 +1,6 @@
 [package]
 name = "mtool"
-version = "0.2.9"
+version = "0.2.10"
 description = "个人工具箱 MTool"
 authors = ["MTool"]
 edition = "2021"

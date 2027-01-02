@@ -1,15 +1,15 @@
 {
-  "version": "0.2.8",
-  "notes": "## 0.2.8 - 2026-12-30\r\n\r\n> 新增「文件转换」模块，常见文档与图片格式一键互转，全程离线。\r\n\r\n### 文件转换\r\n\r\n- 新增「文件转换」模块，侧栏独立入口，支持批量拖入或选择文件。\r\n- 文档转 PDF：Word、Excel、PowerPoint 及 RTF、TXT、ODT 等通过本机 Office 导出为 PDF。\r\n- PDF 转 Word：用本机 Word 打开 PDF，另存为可编辑的 `.docx`。\r\n- PDF 转图片：按页导出为 PNG 或 JPG，默认 300 DPI，可选 72–600 DPI。\r\n- 图片转 PDF：PNG、JPG、BMP、GIF 多张图片合并为一个 PDF。\r\n- PDF 转文本：提取 PDF 中的纯文字。\r\n- 统一输出目录，记住上次目录与设置；支持覆盖或自动改名，避免误删同名文件。\r\n- 默认输出到「本地数据」目录下的 `convert` 子文件夹，也可自选目录并记住。\r\n- 转换结果可在应用内预览：点文件名预览原文件，点结果预览转换后的文件（PDF、图片、文本等）。\r\n- 结果列表的删除按钮会把该行转换出的成品移到回收站（原文件不受影响，可恢复）。\r\n- 转换进度实时显示，完成后可直接打开结果文件或所在目录。\r\n- 文档类转换依赖本机 Microsoft Office（Word / Excel / PowerPoint），其余功能纯本地处理。\r\n\r\n### 其他\r\n\r\n- 新增转换模块配置项（输出目录、图片格式、DPI、覆盖策略），随设置持久化。",
-  "pub_date": "2026-12-30T09:27:51Z",
+  "version": "0.2.9",
+  "notes": "## 0.2.9 - 2027-01-02\r\n\r\n> 打印中心切换目录秒开、智能改名识别提速，并修正加油票、出租车票、登机凭证的识别。\r\n\r\n### 打印中心\r\n\r\n- 选择或切换目录时只读取文件列表，金额和页数改为后台逐项识别并回填，不再卡住整个列表。\r\n- 后台识别结果按文件缓存；文件改名后缓存随路径迁移，刷新列表或再次打开智能改名不再重复 OCR。\r\n- 修复主列表后台扫描与智能改名同时 OCR 同一张图片时的重复计算。\r\n\r\n### 智能改名\r\n\r\n- 电子发票、住宿发票、高速费金额优先取价税合计中文大写，避免 PDF 文本顺序错乱导致金额多一位（如 250.00 被识别成 25000）。\r\n- 新增「加油票」类型：成品油、汽油、柴油、加油站类电子发票归为加油票，命名 `加油票_日期_销售方_金额`，对应 XML 同步识别。\r\n- 出租车票兼容没有 ¥ 符号的票据，取票据靠后的两位小数金额（如 81.60），排除印厂页脚数字。\r\n- 登机凭证补齐姓名和到达地，命名 `机票_登机凭证_日期_姓名_航班_出发-到达`，兼容姓名在标签上一行、城市与标签同一行的 OCR 排版。\r\n- 点击「智能改名」默认勾选全部可改名项；重新识别后同样默认勾选。\r\n- 开发模式将 OCR、图片缩放、PDF 渲染依赖按优化级别编译，识别结果不变，打开智能改名明显更快。\r\n",
+  "pub_date": "2027-01-02T15:18:14Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElDZ2RaWGpqQVk3NlZvSkpWSDk2S2ZIUnV5aytCZ1RtT2JPUHFNV2dpeUFwT3BZT1FqZ2o5Uk9IMkZOUTNmelZkeUdmWUV5YzlQb3dwMlZIeE9ZK1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjIyODY0CWZpbGU6TVRvb2xfMC4yLjhfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi44CkNvQ0g2UE9FK2ZYMWtsZWJJNW1Ra2FjQVBHOE5xMEJsd3gzTitvOVZOWmM2cjk2YTI1ZXIzVEQ4S3pkNys1OEhUU2VYbmlhdUZhRlg4V0RlWS9WRERBPT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.8-gitee/MTool_0.2.8_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEY5cXJMOGl5VXo1YlAxY0FHQ0QwU0x0QldyYVlLNHpRRnp1Q09MbkRDRUZaSmE3N3JFY3dJSHBPTERxaVNsTHdzeURmWG53elc4d2hOR0NXMTlHRUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTAzMDg3CWZpbGU6TVRvb2xfMC4yLjlfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi45CjhoMjFtQ0ZtZk5oUFpwZWVia3RSd1hZQUcvQ29yRjMwQnZFcUhVL2NmcHUxdXJxVlF4MUZ6UHFIZGlmbllmc1BwWDlNTkNBRURYWHJ3QlN3YlQ0Z0J3PT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.9-gitee/MTool_0.2.9_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybElDZ2RaWGpqQVk3NlZvSkpWSDk2S2ZIUnV5aytCZ1RtT2JPUHFNV2dpeUFwT3BZT1FqZ2o5Uk9IMkZOUTNmelZkeUdmWUV5YzlQb3dwMlZIeE9ZK1FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjIyODY0CWZpbGU6TVRvb2xfMC4yLjhfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi44CkNvQ0g2UE9FK2ZYMWtsZWJJNW1Ra2FjQVBHOE5xMEJsd3gzTitvOVZOWmM2cjk2YTI1ZXIzVEQ4S3pkNys1OEhUU2VYbmlhdUZhRlg4V0RlWS9WRERBPT0K",
-      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.8-gitee/MTool_0.2.8_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYlVIV3d3czcybEY5cXJMOGl5VXo1YlAxY0FHQ0QwU0x0QldyYVlLNHpRRnp1Q09MbkRDRUZaSmE3N3JFY3dJSHBPTERxaVNsTHdzeURmWG53elc4d2hOR0NXMTlHRUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTAzMDg3CWZpbGU6TVRvb2xfMC4yLjlfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi45CjhoMjFtQ0ZtZk5oUFpwZWVia3RSd1hZQUcvQ29yRjMwQnZFcUhVL2NmcHUxdXJxVlF4MUZ6UHFIZGlmbllmc1BwWDlNTkNBRURYWHJ3QlN3YlQ0Z0J3PT0K",
+      "url": "https://gitee.com/xiaobaibo/MTool/releases/download/v0.2.9-gitee/MTool_0.2.9_x64-setup.exe"
     }
   }
 }

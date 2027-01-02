@@ -9,8 +9,10 @@ import {
   printListQueue,
   printClearQueue,
   printScanPdfs,
+  printScanDetails,
   type FileStatusInfo,
   type PdfItem,
+  type ScanDetail,
   type PrintEngineStatus,
   type PrintFailure,
   type PrintHistoryEntry,
@@ -23,6 +25,8 @@ import { clampCopies, type DuplexMode } from "../lib/config";
 import { basename } from "../lib/format";
 import { useAppStore } from "./app";
 
+let detailSeq = 0;
+
 interface PrintState {
   dir: string;
   files: PdfItem[];
@@ -33,6 +37,7 @@ interface PrintState {
   duplex: DuplexMode;
   amountOverrides: Record<string, number>;
   loadingFiles: boolean;
+  scanningAmounts: boolean;
   loadingPrinters: boolean;
   printing: boolean;
   progress: PrintProgress;
@@ -58,6 +63,7 @@ export const usePrintStore = defineStore("print", {
     duplex: "simplex",
     amountOverrides: {},
     loadingFiles: false,
+    scanningAmounts: false,
     loadingPrinters: false,
     printing: false,
     progress: { index: 0, total: 0, name: "", ok: null },
@@ -259,14 +265,42 @@ export const usePrintStore = defineStore("print", {
     },
     async scan() {
       if (!this.dir) return;
+      const dir = this.dir;
       this.loadingFiles = true;
       try {
-        this.files = await printScanPdfs(this.dir);
+        const files = await printScanPdfs(dir);
+        if (this.dir !== dir) return;
+        this.files = files;
         this.selected = this.files.map((f) => f.path);
         this.failures = [];
       } finally {
-        this.loadingFiles = false;
+        if (this.dir === dir) this.loadingFiles = false;
       }
+      if (this.dir === dir) void this.scanDetails();
+    },
+    async scanDetails() {
+      const dir = this.dir;
+      if (!dir) return;
+      const seq = ++detailSeq;
+      this.scanningAmounts = true;
+      try {
+        // 列表已经展示；金额/页数在后台逐项识别并通过 print-scan-detail 事件回填。
+        await printScanDetails(dir);
+      } catch (error) {
+        console.error("识别金额失败", error);
+      } finally {
+        if (seq === detailSeq) this.scanningAmounts = false;
+      }
+    },
+    applyScanDetail(detail: ScanDetail) {
+      if (detail.dir !== this.dir) return;
+      const file = this.files.find((item) => item.path === detail.path);
+      if (!file) return;
+      file.amount = detail.amount;
+      if (detail.pages !== null) file.pages = detail.pages;
+    },
+    finishScanDetails(dir: string) {
+      if (dir === this.dir) this.scanningAmounts = false;
     },
     toggle(path: string) {
       const index = this.selected.indexOf(path);

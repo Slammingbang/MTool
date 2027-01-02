@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { MagicStick, Refresh } from "@element-plus/icons-vue";
 import { deleteFiles, renameApply, renameScan, type RenameItem } from "../api";
@@ -22,6 +22,7 @@ const applying = ref(false);
 const loadError = ref("");
 const previewOpen = ref(false);
 const previewPath = ref("");
+const tableRef = ref<any>(null);
 
 const selectedCount = computed(() => selected.value.length);
 const selectableCount = computed(
@@ -100,9 +101,18 @@ async function load() {
   }
   loading.value = true;
   loadError.value = "";
+  selected.value = [];
   try {
     items.value = await renameScan(props.dir);
     selected.value = [];
+    await nextTick();
+    const table = tableRef.value;
+    if (table) {
+      table.clearSelection();
+      const rows = items.value.filter((item) => canSelect(item));
+      for (const row of rows) table.toggleRowSelection(row, true);
+      selected.value = rows.map((row) => row.oldPath);
+    }
   } catch (error) {
     loadError.value = errorText(error);
     items.value = [];
@@ -195,6 +205,7 @@ async function apply() {
       };
     });
     selected.value = [];
+    tableRef.value?.clearSelection();
   } catch (error) {
     ElMessage.error(`改名失败：${errorText(error)}`);
   } finally {
@@ -222,7 +233,7 @@ watch(
     <div class="rename-toolbar">
       <div class="rename-summary">
         <el-icon class="rename-icon" :size="16"><MagicStick /></el-icon>
-        <span>识别 PDF、XML 和图片；图片使用 Windows 自带 OCR</span>
+        <span>识别 PDF、XML 和图片；图片使用离线 OCR</span>
       </div>
       <span class="spacer" />
       <span class="rename-count">已选 {{ selectedCount }} / {{ selectableCount }}</span>
@@ -233,6 +244,7 @@ watch(
 
     <el-table
       v-else
+      ref="tableRef"
       :data="items"
       row-key="oldPath"
       height="480"

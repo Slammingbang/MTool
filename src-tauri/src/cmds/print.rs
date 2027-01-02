@@ -1,11 +1,14 @@
 use crate::state::{write_log, AppState};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 use windows_sys::Win32::Foundation::GetLastError;
@@ -34,6 +37,10 @@ const PRINTER_STATUS_NO_TONER: u32 = 0x0004_0000;
 const DC_DUPLEX_CAP: u16 = DC_DUPLEX;
 const SW_SHOWNORMAL: i32 = 1;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// 目录列表与金额识别分两步：切换目录只读文件元数据，
+/// 金额/页数在后台按文件逐个提取并 emit 更新；新目录开始时旧任务自动作废。
+static DETAIL_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -241,7 +248,77 @@ fn page_count(path: &Path) -> Option<u32> {
         .map(|document| document.get_pages().len() as u32)
 }
 
-fn scan_dir(dir: &str, app: &AppHandle) -> Result<Vec<PdfItem>, String> {
+fn mtime_ms(metadata: &fs::Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+type AmountCache = HashMap<PathBuf, (u64, u64, Option<f64>)>;
+type PageCache = HashMap<PathBuf, (u64, u64, Option<u32>)>;
+
+fn amount_cache() -> &'static Mutex<AmountCache> {
+    static CACHE: OnceLock<Mutex<AmountCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn page_cache() -> &'static Mutex<PageCache> {
+    static CACHE: OnceLock<Mutex<PageCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_amount(path: &Path, size: u64, mtime: u64) -> Option<Option<f64>> {
+    let cache = amount_cache().lock().ok()?;
+    cache
+        .get(path)
+        .filter(|(cached_size, cached_mtime, _)| *cached_size == size && *cached_mtime == mtime)
+        .map(|(_, _, amount)| *amount)
+}
+
+fn remember_amount(path: &Path, size: u64, mtime: u64, amount: Option<f64>) {
+    if let Ok(mut cache) = amount_cache().lock() {
+        if cache.len() >= 4096 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (size, mtime, amount));
+    }
+}
+
+fn cached_pages(path: &Path, size: u64, mtime: u64) -> Option<Option<u32>> {
+    let cache = page_cache().lock().ok()?;
+    cache
+        .get(path)
+        .filter(|(cached_size, cached_mtime, _)| *cached_size == size && *cached_mtime == mtime)
+        .map(|(_, _, pages)| *pages)
+}
+
+fn remember_pages(path: &Path, size: u64, mtime: u64, pages: Option<u32>) {
+    if let Ok(mut cache) = page_cache().lock() {
+        if cache.len() >= 4096 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (size, mtime, pages));
+    }
+}
+
+/// 改名后把金额/页数缓存迁到新路径，主列表刷新时无需重新解析或 OCR。
+pub(crate) fn remap_file_caches(old_path: &Path, new_path: &Path) {
+    if let Ok(mut cache) = amount_cache().lock() {
+        if let Some(entry) = cache.remove(old_path) {
+            cache.insert(new_path.to_path_buf(), entry);
+        }
+    }
+    if let Ok(mut cache) = page_cache().lock() {
+        if let Some(entry) = cache.remove(old_path) {
+            cache.insert(new_path.to_path_buf(), entry);
+        }
+    }
+}
+
+fn scan_dir(dir: &str) -> Result<Vec<PdfItem>, String> {
     let root = PathBuf::from(dir);
     if !root.is_dir() {
         return Err(format!("目录不存在或无法访问：{dir}"));
@@ -283,21 +360,22 @@ fn scan_dir(dir: &str, app: &AppHandle) -> Result<Vec<PdfItem>, String> {
             .and_then(OsStr::to_str)
             .unwrap_or_default()
             .to_string();
-        let mtime = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|duration| duration.as_millis() as u64)
-            .unwrap_or(0);
+        let size = metadata.len();
+        let mtime = mtime_ms(&metadata);
+        let pages = if is_pdf {
+            cached_pages(&path, size, mtime).flatten()
+        } else {
+            None
+        };
         items.push(PdfItem {
             name,
             path: path.to_string_lossy().to_string(),
-            size: metadata.len(),
-            pages: if is_pdf { page_count(&path) } else { None },
+            size,
+            pages,
             mtime,
             kind: kind.to_string(),
             printable: is_pdf || is_ofd,
-            amount: crate::cmds::rename::amount_for_file(app, &path),
+            amount: cached_amount(&path, size, mtime).flatten(),
         });
     }
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
@@ -305,10 +383,115 @@ fn scan_dir(dir: &str, app: &AppHandle) -> Result<Vec<PdfItem>, String> {
 }
 
 #[tauri::command]
-pub async fn print_scan_pdfs(app: AppHandle, dir: String) -> Result<Vec<PdfItem>, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_dir(&dir, &app))
+pub async fn print_scan_pdfs(dir: String) -> Result<Vec<PdfItem>, String> {
+    // 列表刷新即取消上一轮仍在进行的后台识别。
+    DETAIL_GENERATION.fetch_add(1, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || scan_dir(&dir))
         .await
         .map_err(|error| format!("扫描任务失败：{error}"))?
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ScanDetail {
+    dir: String,
+    path: String,
+    amount: Option<f64>,
+    pages: Option<u32>,
+}
+
+fn scan_details_blocking(app: &AppHandle, dir: &str, generation: u64) -> Result<(), String> {
+    let root = PathBuf::from(dir);
+    if !root.is_dir() {
+        return Err(format!("目录不存在或无法访问：{dir}"));
+    }
+    let mut entries: Vec<(u8, String, PathBuf, String, u64, u64)> = Vec::new();
+    for entry in fs::read_dir(&root)
+        .map_err(|error| format!("读取目录失败：{error}"))?
+        .flatten()
+    {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let extension = path
+            .extension()
+            .and_then(OsStr::to_str)
+            .unwrap_or_default()
+            .to_lowercase();
+        let rank = match extension.as_str() {
+            "xml" => 0u8,
+            "pdf" => 1,
+            "ofd" => 2,
+            "jpg" | "jpeg" | "png" => 3,
+            _ => continue,
+        };
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let name = path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .unwrap_or_default()
+            .to_lowercase();
+        entries.push((
+            rank,
+            name,
+            path,
+            extension,
+            metadata.len(),
+            mtime_ms(&metadata),
+        ));
+    }
+    // 先处理便宜的结构化文件，最后才 OCR 图片，避免大图拖慢其它金额显示。
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    for (_, _, path, extension, size, mtime) in entries {
+        if DETAIL_GENERATION.load(Ordering::SeqCst) != generation {
+            return Ok(());
+        }
+        let pages = if extension == "pdf" {
+            match cached_pages(&path, size, mtime) {
+                Some(value) => value,
+                None => {
+                    let value = page_count(&path);
+                    remember_pages(&path, size, mtime, value);
+                    value
+                }
+            }
+        } else {
+            None
+        };
+        let amount = match cached_amount(&path, size, mtime) {
+            Some(value) => value,
+            None => {
+                let value = crate::cmds::rename::amount_for_file(app, &path);
+                remember_amount(&path, size, mtime, value);
+                value
+            }
+        };
+        if DETAIL_GENERATION.load(Ordering::SeqCst) != generation {
+            return Ok(());
+        }
+        let _ = app.emit(
+            "print-scan-detail",
+            ScanDetail {
+                dir: dir.to_string(),
+                path: path.to_string_lossy().to_string(),
+                amount,
+                pages,
+            },
+        );
+    }
+    let _ = app.emit("print-scan-done", serde_json::json!({ "dir": dir }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn print_scan_details(app: AppHandle, dir: String) -> Result<(), String> {
+    let generation = DETAIL_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn_blocking(move || scan_details_blocking(&app, &dir, generation))
+        .await
+        .map_err(|error| format!("识别金额任务失败：{error}"))?
 }
 
 fn find_sumatra(app: &AppHandle) -> Option<PathBuf> {

@@ -105,6 +105,7 @@ fn main() {
             cmds::app::app_set_autostart,
             cmds::print::print_list_printers,
             cmds::print::print_scan_pdfs,
+            cmds::print::print_scan_details,
             cmds::print::print_files,
             cmds::print::print_engine_status,
             cmds::print::print_get_history,

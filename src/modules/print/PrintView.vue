@@ -15,7 +15,7 @@ import RenameDialog from "./components/RenameDialog.vue";
 import PreviewDialog from "./components/PreviewDialog.vue";
 import { usePrintStore } from "../../stores/print";
 import { isTauriRuntime } from "../../lib/tauri";
-import { deleteFiles, isDirectory, onPrintProgress } from "./api";
+import { deleteFiles, isDirectory, onPrintProgress, onScanDetail, onScanDone } from "./api";
 import type { DuplexMode } from "../../lib/config";
 
 const store = usePrintStore();
@@ -28,6 +28,8 @@ const previewPath = ref("");
 const dragActive = ref(false);
 
 let unlistenProgress: UnlistenFn | undefined;
+let unlistenScanDetail: UnlistenFn | undefined;
+let unlistenScanDone: UnlistenFn | undefined;
 let unlistenDrag: UnlistenFn | undefined;
 let queueTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -264,6 +266,12 @@ async function resolveDroppedDir(path: string): Promise<string | null> {
 }
 
 onMounted(async () => {
+  if (isTauriRuntime()) {
+    // 事件监听先于 store.init 注册，避免启动时自动扫描的首批金额更新丢失。
+    unlistenProgress = await onPrintProgress((progress) => store.onProgress(progress));
+    unlistenScanDetail = await onScanDetail((detail) => store.applyScanDetail(detail));
+    unlistenScanDone = await onScanDone((payload) => store.finishScanDetails(payload.dir));
+  }
   try {
     await store.init();
   } catch (error) {
@@ -273,7 +281,6 @@ onMounted(async () => {
     if (!store.printing && store.printer) void store.refreshQueue();
   }, 5000);
   if (!isTauriRuntime()) return;
-  unlistenProgress = await onPrintProgress((progress) => store.onProgress(progress));
   unlistenDrag = await getCurrentWebview().onDragDropEvent(async (event) => {
     const payload = event.payload as { type: string; paths?: string[] };
     if (payload.type === "enter" || payload.type === "over") {
@@ -306,6 +313,8 @@ onMounted(async () => {
 onUnmounted(() => {
   if (queueTimer) clearInterval(queueTimer);
   unlistenProgress?.();
+  unlistenScanDetail?.();
+  unlistenScanDone?.();
   unlistenDrag?.();
 });
 </script>

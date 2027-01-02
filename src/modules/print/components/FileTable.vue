@@ -51,7 +51,7 @@ function rowClass({ row }: { row: PdfItem }): string {
     height="100%"
     :row-class-name="rowClass"
     v-loading="loading"
-    element-loading-text="正在扫描 PDF…"
+    element-loading-text="正在读取文件列表…"
     @row-click="(row: PdfItem) => emit('toggle', row.path)"
   >
     <el-table-column width="46" align="center">

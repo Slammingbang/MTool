@@ -1,6 +1,6 @@
 [package]
 name = "mtool"
-version = "0.2.8"
+version = "0.2.9"
 description = "个人工具箱 MTool"
 authors = ["MTool"]
 edition = "2021"
@@ -46,6 +46,11 @@ windows-sys = { version = "0.101.0", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+# 开发模式下也把依赖库按优化级别编译：OCR 前后处理、图片缩放、PDF 渲染明显更快，
+# 识别用的模型和算法完全不变（只影响运行速度）。
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 panic = "abort"

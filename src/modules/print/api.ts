@@ -22,6 +22,13 @@ export interface PdfItem {
   amount: number | null;
 }
 
+export interface ScanDetail {
+  dir: string;
+  path: string;
+  amount: number | null;
+  pages: number | null;
+}
+
 export interface PrintFailure {
   path: string;
   name: string;
@@ -87,6 +94,8 @@ export interface FileStatusInfo {
 export const printListPrinters = () => invoke<PrinterInfo[]>("print_list_printers");
 
 export const printScanPdfs = (dir: string) => invoke<PdfItem[]>("print_scan_pdfs", { dir });
+
+export const printScanDetails = (dir: string) => invoke<void>("print_scan_details", { dir });
 
 export const printFiles = (paths: string[], printer: string, copies: number, duplex: DuplexMode) =>
   invoke<PrintReport>("print_files", { paths, printer, copies, duplex });
@@ -161,6 +170,14 @@ export const deleteFiles = (paths: string[]) => invoke<number>("app_delete_files
 
 export function onPrintProgress(handler: (progress: PrintProgress) => void): Promise<UnlistenFn> {
   return listen<PrintProgress>("print-progress", (event) => handler(event.payload));
+}
+
+export function onScanDetail(handler: (detail: ScanDetail) => void): Promise<UnlistenFn> {
+  return listen<ScanDetail>("print-scan-detail", (event) => handler(event.payload));
+}
+
+export function onScanDone(handler: (payload: { dir: string }) => void): Promise<UnlistenFn> {
+  return listen<{ dir: string }>("print-scan-done", (event) => handler(event.payload));
 }
 
 export function isDirectory(path: string): Promise<boolean> {

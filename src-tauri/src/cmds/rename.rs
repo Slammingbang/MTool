@@ -94,6 +94,15 @@ struct Candidate {
     info: DocInfo,
 }
 
+/// 一页 PDF 的两种文本顺序：all 是 PDF 内容流顺序（通常最完整），layout 是按坐标
+/// 重排的阅读顺序（对表格/票据有校正作用，但偶尔会把小数点甩到别的行）。
+/// 两者分开保存，解析时各算一遍再按字段补齐，避免把两份文本拼在一起造成金额串位。
+#[derive(Default)]
+struct PdfText {
+    all: String,
+    layout: String,
+}
+
 fn is_cjk(ch: char) -> bool {
     matches!(ch as u32, 0x3400..=0x9fff)
 }
@@ -229,27 +238,28 @@ fn text_from_segments(text: &PdfPageText<'_>) -> String {
     output
 }
 
-fn extract_pdf_text(dll_path: &Path, path: &Path) -> Option<String> {
+fn extract_pdf_text(dll_path: &Path, path: &Path) -> Option<PdfText> {
     let pdfium = pdfium_from_path(dll_path).ok()?;
     let document = pdfium.load_pdf_from_file(path, None).ok()?;
-    let mut parts = Vec::new();
+    let mut parts_all = Vec::new();
+    let mut parts_layout = Vec::new();
     for page in document.pages().iter().take(3) {
         if let Ok(text) = page.text() {
             let all = text.all();
             let segmented = text_from_segments(&text);
-            let value = match (all.trim().is_empty(), segmented.trim().is_empty()) {
-                (true, true) => String::new(),
-                (true, false) => segmented,
-                (false, true) => all,
-                (false, false) => format!("{all}\n{segmented}"),
-            };
-            if !value.trim().is_empty() {
-                parts.push(value);
+            if !all.trim().is_empty() {
+                parts_all.push(all);
+            }
+            if !segmented.trim().is_empty() {
+                parts_layout.push(segmented);
             }
         }
     }
-    let result = parts.join("\n");
-    if result.trim().is_empty() {
+    let result = PdfText {
+        all: parts_all.join("\n"),
+        layout: parts_layout.join("\n"),
+    };
+    if result.all.trim().is_empty() && result.layout.trim().is_empty() {
         None
     } else {
         Some(result)
@@ -338,6 +348,13 @@ fn render_pdf_preview_data_url(dll_path: &Path, path: &Path) -> Result<String, S
 
 /// 优先 PaddleOCR（准确率高），不可用或失败时回退 Windows 系统 OCR。
 fn ocr_image(path: &Path) -> Result<String, String> {
+    // 串行化整个「查缓存 + OCR + 回写缓存」过程：主列表后台识别和智能改名同时命中同一张图时，
+    // 后到者直接复用先到者的结果，而不是排队再跑一遍模型。
+    static JOB_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = JOB_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mtime = fs::metadata(path).ok().map(|meta| mtime_of(&meta)).unwrap_or(0);
     if let Ok(cache) = ocr_text_cache().lock() {
         if let Some((cached_mtime, text)) = cache.get(path) {
@@ -360,7 +377,7 @@ fn ocr_image(path: &Path) -> Result<String, String> {
     };
     if let Ok(text) = &result {
         if let Ok(mut cache) = ocr_text_cache().lock() {
-            if cache.len() >= 32 {
+            if cache.len() >= OCR_CACHE_LIMIT {
                 cache.clear();
             }
             cache.insert(path.to_path_buf(), (mtime, text.clone()));
@@ -438,6 +455,24 @@ fn ocr_text_cache() -> &'static Mutex<HashMap<PathBuf, (u64, String)>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+const OCR_CACHE_LIMIT: usize = 256;
+
+/// 文件改名后迁移缓存：路径变了但内容/mtime 没变，不必重新 OCR 或重新解析。
+fn remap_ocr_caches(old_path: &Path, new_path: &Path) {
+    if let Ok(mut cache) = ocr_text_cache().lock() {
+        if let Some(entry) = cache.remove(old_path) {
+            cache.insert(new_path.to_path_buf(), entry);
+        }
+    }
+    if let Ok(mut cache) = preview_cache().lock() {
+        if let Some(entry) = cache.remove(old_path) {
+            if cache.len() < 64 {
+                cache.insert(new_path.to_path_buf(), entry);
+            }
+        }
+    }
+}
+
 /// 图片型 PDF：渲染首页 + OCR，结果按 (路径, mtime) 缓存，重复识别不再重复 OCR。
 fn ocr_pdf_page_cached(dll_path: &Path, path: &Path) -> Option<String> {
     let mtime = fs::metadata(path).ok().map(|meta| mtime_of(&meta)).unwrap_or(0);
@@ -453,7 +488,7 @@ fn ocr_pdf_page_cached(dll_path: &Path, path: &Path) -> Option<String> {
     let _ = fs::remove_file(image_path);
     if let Some(text) = &result {
         if let Ok(mut cache) = ocr_text_cache().lock() {
-            if cache.len() >= 32 {
+            if cache.len() >= OCR_CACHE_LIMIT {
                 cache.clear();
             }
             cache.insert(path.to_path_buf(), (mtime, text.clone()));
@@ -477,6 +512,8 @@ fn classify(text: &str) -> String {
     } else if value.contains("电子发票") && (value.contains("高速公路") || value.contains("通行费")) {
         // 「电子发票（普通发票）」版式的通行费票据归到高速票，避免与其它电子发票混在一起。
         "高速费".to_string()
+    } else if value.contains("电子发票") && is_fuel_invoice(&value) {
+        "加油票".to_string()
     } else if value.contains("电子发票") {
         "电子发票".to_string()
     } else if value.contains("登机牌") || value.contains("登机凭证") || value.contains("BOARDINGPASS") {
@@ -501,6 +538,14 @@ fn classify(text: &str) -> String {
     } else {
         "未识别".to_string()
     }
+}
+
+/// 成品油/加油站类电子发票归为「加油票」。
+fn is_fuel_invoice(value: &str) -> bool {
+    value.contains("成品油")
+        || value.contains("汽油")
+        || value.contains("柴油")
+        || value.contains("加油站")
 }
 
 /// 出租车卷式发票兜底判定（仅在其它类型都不命中时使用）。
@@ -542,6 +587,133 @@ fn last_money(text: &str) -> String {
     String::new()
 }
 
+/// 出租车票金额：优先取带 ¥/￥ 的金额；热敏纸没有货币符号时，取票据靠后的独立两位小数行
+/// （例如「81.60 元」「2.40」单位价之后才是最终金额）。排除印厂页脚的「XX万卷」等数字。
+fn taxi_amount(text: &str) -> String {
+    let money = last_money(text);
+    if !money.is_empty() {
+        return money;
+    }
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"^\D{0,6}(\d{1,5}\.\d{2})\D{0,4}$").unwrap());
+    let mut amount = String::new();
+    for line in text.lines() {
+        let value = compact(line);
+        if value.is_empty()
+            || value.contains('万')
+            || value.contains('年')
+            || value.contains('月')
+            || value.contains('日')
+            || value.contains('%')
+            || value.to_lowercase().contains("km")
+        {
+            continue;
+        }
+        if let Some(caps) = re.captures(&value) {
+            if let Ok(number) = caps[1].parse::<f64>() {
+                amount = format!("{number:.2}");
+            }
+        }
+    }
+    amount
+}
+
+fn cn_digit(ch: char) -> Option<i64> {
+    match ch {
+        '零' | '〇' => Some(0),
+        '壹' => Some(1),
+        '贰' => Some(2),
+        '叁' => Some(3),
+        '肆' => Some(4),
+        '伍' => Some(5),
+        '陆' => Some(6),
+        '柒' => Some(7),
+        '捌' => Some(8),
+        '玖' => Some(9),
+        _ => None,
+    }
+}
+
+/// 把「贰佰伍拾圆整」「肆佰伍拾捌圆壹角陆分」等大写金额换算成「分」。
+fn parse_cn_amount(token: &str) -> Option<i64> {
+    let mut total: i64 = 0;
+    let mut section: i64 = 0;
+    let mut number: i64 = 0;
+    let mut jiao: i64 = 0;
+    let mut fen: i64 = 0;
+    let mut has_value = false;
+    for ch in token.chars() {
+        if let Some(digit) = cn_digit(ch) {
+            number = digit;
+            has_value = true;
+            continue;
+        }
+        match ch {
+            '拾' => {
+                section += if number == 0 { 1 } else { number } * 10;
+                number = 0;
+            }
+            '佰' => {
+                section += if number == 0 { 1 } else { number } * 100;
+                number = 0;
+            }
+            '仟' => {
+                section += if number == 0 { 1 } else { number } * 1000;
+                number = 0;
+            }
+            '万' => {
+                total += (section + number) * 10_000;
+                section = 0;
+                number = 0;
+            }
+            '亿' => {
+                total = (total + section + number) * 100_000_000;
+                section = 0;
+                number = 0;
+            }
+            '圆' | '元' => {
+                total += section + number;
+                section = 0;
+                number = 0;
+                has_value = true;
+            }
+            '角' => {
+                jiao = number;
+                number = 0;
+                has_value = true;
+            }
+            '分' => {
+                fen = number;
+                number = 0;
+                has_value = true;
+            }
+            '整' => break,
+            _ => return None,
+        }
+    }
+    if !has_value {
+        return None;
+    }
+    total += section + number;
+    Some(total * 100 + jiao * 10 + fen)
+}
+
+fn format_cents(cents: i64) -> String {
+    format!("{}.{:02}", cents / 100, (cents % 100).abs())
+}
+
+/// 从电子发票文本里取中文大写「价税合计」。它不受 PDF 文本流顺序、¥ 与小数点错位影响，
+/// 比在「小写」后抓数字可靠（例如 250.00 被排版重排成 25000..）。
+fn uppercase_amount(text: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"[零〇壹贰叁肆伍陆柒捌玖拾佰仟万亿]+[圆元](?:零?[零〇壹贰叁肆伍陆柒捌玖]角)?(?:零?[零〇壹贰叁肆伍陆柒捌玖]分)?整?").unwrap()
+    });
+    re.find_iter(text)
+        .find_map(|found| parse_cn_amount(found.as_str()))
+        .map(format_cents)
+}
+
 fn iso_date_range(text: &str) -> Option<String> {
     let re = Regex::new(r"\d{4}-\d{2}-\d{2}").unwrap();
     let mut dates: Vec<String> = re.find_iter(text).map(|value| value.as_str().to_string()).collect();
@@ -565,13 +737,14 @@ fn invoice_total(text: &str) -> String {
 }
 
 fn invoice_number(text: &str) -> String {
-    let re = Regex::new(r"\d{20}").unwrap();
-    if let Some(value) = re.find(text) {
-        return value.as_str().to_string();
+    // 优先取带「发票号码」标签的号码，避免把 20 位电子客票号/银行账号认成发票号。
+    let labeled = Regex::new(r"发票号码\s*[:：]?\s*(\d{8,20})").unwrap();
+    if let Some(caps) = labeled.captures(text) {
+        return caps[1].to_string();
     }
-    let re = Regex::new(r"发票号码[:：]?(\d{8,20})").unwrap();
-    re.captures(text)
-        .map(|caps| caps[1].to_string())
+    let re = Regex::new(r"\d{20}").unwrap();
+    re.find(text)
+        .map(|value| value.as_str().to_string())
         .unwrap_or_default()
 }
 
@@ -684,6 +857,11 @@ fn city_after_label(text: &str, label: &str) -> String {
         }
         for candidate in lines.iter().skip(index).take(6) {
             let value = candidate.strip_prefix(label).unwrap_or(candidate).trim();
+            // OCR 可能把「到达地：福州」放在同一行，也可能把「出发地：」和「重庆」拆成两行。
+            // 去掉标签后残留的冒号再判断，两种排版都能取到城市。
+            let value = value
+                .trim_start_matches(|ch: char| ch == ':' || ch == '：' || ch == ',' || ch == '，' || ch.is_whitespace())
+                .trim();
             if is_cjk_token(value) && !BAD.contains(&value) && !value.contains("安检") {
                 return value.to_string();
             }
@@ -726,7 +904,7 @@ fn parse_text(text: &str) -> DocInfo {
             let (from, to) = station_pair(&value);
             info.from = from;
             info.to = to;
-            info.amount = last_money(&value);
+            info.amount = last_money(text);
         }
         "机票" => {
             info.invoice = invoice_number(&value);
@@ -744,7 +922,8 @@ fn parse_text(text: &str) -> DocInfo {
             let (from, to) = flight_route(text, &info.vehicle);
             info.from = from;
             info.to = to;
-            info.amount = last_money(&value);
+            // 用原始文本提取金额，保留空格/换行，避免把 CNY1905.00 后紧跟的票号数字一起吞掉。
+            info.amount = last_money(text);
         }
         "行程校验单" => {
             info.name = Regex::new(r"姓名[:：]?([\u4e00-\u9fa5]{2,4})(?:总价|总金额|金额|$)")
@@ -795,7 +974,7 @@ fn parse_text(text: &str) -> DocInfo {
                 .map(|caps| format!("尾号{}", &caps[1][caps[1].len() - 4..]))
                 .unwrap_or_default();
         }
-        "电子发票" | "住宿发票" => {
+        "电子发票" | "住宿发票" | "加油票" => {
             info.invoice = invoice_number(&value);
             info.date = first_cn_date(&value);
             if let Some(range) = iso_date_range(&value) {
@@ -819,7 +998,8 @@ fn parse_text(text: &str) -> DocInfo {
             } else if info.seller.chars().count() > 18 {
                 info.seller = info.seller.chars().take(18).collect();
             }
-            info.amount = invoice_total(&value);
+            // 价税合计优先取中文大写金额，避免 PDF 排版/OCR 文本顺序导致小数位错乱（如 250.00→25000）。
+            info.amount = uppercase_amount(&value).unwrap_or_else(|| invoice_total(text));
             info.name = name_from_id_line(text);
             if info.kind == "电子发票" && value.contains("住宿") {
                 info.kind = "住宿发票".to_string();
@@ -834,18 +1014,7 @@ fn parse_text(text: &str) -> DocInfo {
                 "信息", "网络", "平台", "服务", "客户", "热线", "网址", "官网", "扫描",
                 "关注", "微信", "支付宝", "安全检查", "乘机", "运价", "保险", "行李",
             ];
-            info.name = Regex::new(r"姓名[\s:：]*([\u4e00-\u9fa5]{2,4})")
-                .unwrap()
-                .captures(&value)
-                .map(|caps| caps[1].to_string())
-                .filter(|name: &String| !BAD_NAME.contains(&name.as_str()))
-                .unwrap_or_default();
-            if info.name.is_empty() {
-                let candidate = name_from_lines(text);
-                if !candidate.is_empty() && !BAD_NAME.contains(&candidate.as_str()) {
-                    info.name = candidate;
-                }
-            }
+            info.name = boarding_name(text, BAD_NAME);
             info.vehicle = Regex::new(r"([A-Z]{2}\d{3,4})")
                 .unwrap()
                 .captures(&value)
@@ -868,11 +1037,16 @@ fn parse_text(text: &str) -> DocInfo {
         }
         // 收费公路通行费电子票据：开票日期 8 位、金额在「(小写)」后、入口/出口站可读。
         "高速费" => {
-            info.invoice = Regex::new(r"(?:票据号码|发票号码)[:：]?\s*(\d{6,20})")
+            let labeled = Regex::new(r"(?:票据号码|发票号码)\s*[:：]?\s*(\d{6,20})")
                 .unwrap()
                 .captures(&value)
                 .map(|caps| caps[1].to_string())
                 .unwrap_or_default();
+            info.invoice = if labeled.is_empty() {
+                invoice_number(&value)
+            } else {
+                labeled
+            };
             // 开票日期优先：先 8 位紧凑 20261228，再 2026年12月28日 / 2026-12-28。
             // 最后才退回裸日期（部分票据只有「出口时间」）。
             info.date = Regex::new(r"开票日期[:：]?\s*(\d{4})(\d{2})(\d{2})")
@@ -895,6 +1069,16 @@ fn parse_text(text: &str) -> DocInfo {
                         .captures(&value)
                         .map(|caps| format!("{}-{}-{}", &caps[1], &caps[2], &caps[3]))
                 })
+                .or_else(|| {
+                    let value = first_cn_date(&value);
+                    (!value.is_empty()).then_some(value)
+                })
+                .or_else(|| {
+                    Regex::new(r"(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])")
+                        .unwrap()
+                        .captures(&value)
+                        .map(|caps| format!("{}-{}-{}", &caps[1], &caps[2], &caps[3]))
+                })
                 .unwrap_or_default();
             info.from = Regex::new(r"入口站[:：]?([\u4e00-\u9fa5]{2,12}?站)")
                 .unwrap()
@@ -906,7 +1090,7 @@ fn parse_text(text: &str) -> DocInfo {
                 .captures(&value)
                 .map(|caps| caps[1].to_string())
                 .unwrap_or_default();
-            info.amount = invoice_total(&value);
+            info.amount = uppercase_amount(&value).unwrap_or_else(|| invoice_total(text));
         }
         "出租车票" => {
             info.invoice = Regex::new(r"发票号码[:：]?\s*(\d{6,12})")
@@ -923,7 +1107,7 @@ fn parse_text(text: &str) -> DocInfo {
                     Some(format!("{}-{:02}-{:02}", &caps[1], month, day))
                 })
                 .unwrap_or_default();
-            info.amount = last_money(&value);
+            info.amount = taxi_amount(text);
             info.vehicle = Regex::new(r"([\u4e00-\u9fa5][A-Z]-?[A-Z0-9]{4,6})")
                 .unwrap()
                 .captures(&value)
@@ -933,6 +1117,119 @@ fn parse_text(text: &str) -> DocInfo {
         _ => {}
     }
     info
+}
+
+/// 登机牌 OCR 取值：PaddleOCR 常把姓名值输出在「姓名：」上一行（如先「何佳奇」后「姓名：」），
+/// 也可能把机场名和标签放同一行。优先看「姓名」标签前后的短中文行，再按行兜底扫描。
+fn boarding_name(text: &str, bad: &[&str]) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(compact)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let is_name = |value: &str| -> bool {
+        is_cjk_token(value) && !bad.contains(&value) && !value.starts_with("姓名") && !value.contains("凭证")
+    };
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains("姓名") {
+            continue;
+        }
+        let tail = line
+            .strip_prefix("姓名")
+            .unwrap_or("")
+            .trim_start_matches(|ch: char| ch == ':' || ch == '：' || ch.is_whitespace());
+        if is_name(tail) {
+            return tail.to_string();
+        }
+        if let Some(next) = lines.iter().skip(index + 1).take(3).find(|value| is_name(value)) {
+            return next.clone();
+        }
+    }
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains("姓名") {
+            continue;
+        }
+        let start = index.saturating_sub(3);
+        if let Some(previous) = lines[start..index].iter().rev().find(|value| is_name(value)) {
+            return previous.clone();
+        }
+    }
+    lines
+        .iter()
+        .find(|value| is_name(value))
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn merge_missing_fields(info: &mut DocInfo, other: &DocInfo) {
+    if info.kind.is_empty() || info.kind == "未识别" {
+        if !other.kind.is_empty() && other.kind != "未识别" {
+            info.kind = other.kind.clone();
+            info.simple = other.simple;
+            info.detail = other.detail.clone();
+        }
+    }
+    for (target, source) in [
+        (&mut info.date, &other.date),
+        (&mut info.name, &other.name),
+        (&mut info.vehicle, &other.vehicle),
+        (&mut info.from, &other.from),
+        (&mut info.to, &other.to),
+        (&mut info.amount, &other.amount),
+        (&mut info.seller, &other.seller),
+        (&mut info.buyer, &other.buyer),
+        (&mut info.invoice, &other.invoice),
+    ] {
+        if target.is_empty() && !source.is_empty() {
+            *target = source.clone();
+        }
+    }
+}
+
+/// 解析 PDF 时分别解析两种文本顺序，再取长补短：干净的内容流文本优先，
+/// 布局文本只用来补齐缺失字段（高速费财政票据的日期/票号放在布局文本里最可靠）。
+fn parse_pdf_texts(texts: &PdfText) -> DocInfo {
+    let primary_text = if texts.all.trim().is_empty() {
+        texts.layout.as_str()
+    } else {
+        texts.all.as_str()
+    };
+    let mut info = parse_text(primary_text);
+    if texts.all.trim().is_empty() || texts.layout.trim().is_empty() {
+        return info;
+    }
+    let layout = parse_text(&texts.layout);
+    if (info.kind.is_empty() || info.kind == "未识别")
+        && !layout.kind.is_empty()
+        && layout.kind != "未识别"
+    {
+        return layout;
+    }
+    if info.kind == "高速费" && layout.kind == "高速费" {
+        if !layout.date.is_empty() {
+            info.date = layout.date;
+        }
+        if !layout.invoice.is_empty() {
+            info.invoice = layout.invoice;
+        }
+        if info.from.is_empty() {
+            info.from = layout.from;
+        }
+        if info.to.is_empty() {
+            info.to = layout.to;
+        }
+        if info.amount.is_empty() {
+            info.amount = layout.amount;
+        }
+        return info;
+    }
+    merge_missing_fields(&mut info, &layout);
+    info
+}
+
+fn parse_pdf_file(dll_path: &Path, path: &Path) -> Option<DocInfo> {
+    let texts = extract_pdf_text(dll_path, path)?;
+    Some(parse_pdf_texts(&texts))
 }
 
 /// 金额统一两位小数（XML/OFD 里常见 "32.0"，保证与其它票据命名一致）。
@@ -956,15 +1253,27 @@ fn parse_xml(text: &str) -> Option<DocInfo> {
             .map(str::to_string)
     };
     let label = text_of("LabelName").unwrap_or_default();
+    let item_names = root
+        .descendants()
+        .filter(|node| node.has_tag_name("ItemName"))
+        .filter_map(|node| node.text())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let seller_name = text_of("SellerName").unwrap_or_default();
     let kind = if label.contains("铁路电子客票") || text_of("TrainNumber").is_some() {
-        "火车票"
+        "火车票".to_string()
     } else if text_of("TotalTax-includedAmount").is_some() {
-        "电子发票"
+        let guessed = classify(&format!("电子发票 {} {}", seller_name, item_names));
+        if guessed == "未识别" {
+            "电子发票".to_string()
+        } else {
+            guessed
+        }
     } else {
-        "未识别"
+        "未识别".to_string()
     };
     let mut info = DocInfo {
-        kind: kind.to_string(),
+        kind: kind.clone(),
         simple: false,
         invoice: text_of("InvoiceNumber")
             .or_else(|| text_of("EIid"))
@@ -1178,7 +1487,7 @@ fn detailed_name(info: &DocInfo) -> Option<String> {
                 info.amount.clone(),
             ]);
         }
-        "住宿发票" => {
+        "住宿发票" | "加油票" => {
             parts.extend([info.date.clone(), info.seller.clone(), info.amount.clone()]);
         }
         "高速费" => {
@@ -1294,8 +1603,7 @@ pub(crate) fn amount_for_file(app: &AppHandle, path: &Path) -> Option<f64> {
         parse_ofd(path)
     } else if ext == "pdf" {
         let dll = find_pdfium(app)?;
-        let text = extract_pdf_text(&dll, path)?;
-        Some(parse_text(&text))
+        parse_pdf_file(&dll, path)
     } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png") {
         // 图片（如出租车票照片）走 OCR 取金额；结果按文件缓存。
         ocr_image(path).ok().map(|text| parse_text(&text))
@@ -1374,8 +1682,7 @@ fn scan_dir_with_dll(dir: &str, dll_path: &Path) -> Result<Vec<RenameItem>, Stri
         } else {
             // PDF 的类型、发票号等只由 PDF 自身内容决定，不再用「同主名的 XML」覆盖。
             // 否则改名后 PDF 与 XML 主名相同会反过来改变 PDF 命名，导致改名不幂等、反复要求改名。
-            let text = extract_pdf_text(dll_path, &path);
-            let mut parsed = text.map(|value| parse_text(&value)).unwrap_or_default();
+            let mut parsed = parse_pdf_file(dll_path, &path).unwrap_or_default();
             // 用「同发票号码」的 XML 结构化字段校正金额/日期/销售方/购买方（PDF 文本金额常解析不稳）。
             let invoice_key = parsed.invoice.trim().to_string();
             if !invoice_key.is_empty() {
@@ -1620,8 +1927,9 @@ fn parse_single_info(
     } else if ext == "ofd" {
         parse_ofd(path).unwrap_or_default()
     } else {
-        let text = dll_path.and_then(|dll| extract_pdf_text(dll, path));
-        let mut parsed = text.map(|value| parse_text(&value)).unwrap_or_default();
+        let mut parsed = dll_path
+            .and_then(|dll| parse_pdf_file(dll, path))
+            .unwrap_or_default();
         let invoice_key = parsed.invoice.trim().to_string();
         if !invoice_key.is_empty() {
             if let Some(xml_info) = xml_by_invoice.get(&invoice_key) {
@@ -2024,6 +2332,8 @@ pub fn rename_apply(
         }
         match fs::rename(&old_path, &target) {
             Ok(()) => {
+                remap_ocr_caches(&old_path, &target);
+                crate::cmds::print::remap_file_caches(&old_path, &target);
                 write_log(&state, "INFO", &format!("改名：{} -> {}", old_path.to_string_lossy(), new_name));
                 ok.push(new_name);
             }
@@ -2035,4 +2345,78 @@ pub fn rename_apply(
         }
     }
     Ok(RenameResult { ok, failed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uppercase_chinese_amount() {
+        assert_eq!(parse_cn_amount("贰佰伍拾圆整"), Some(25000));
+        assert_eq!(parse_cn_amount("肆佰伍拾捌圆壹角陆分"), Some(45816));
+        assert_eq!(parse_cn_amount("壹仟叁佰伍拾圆整"), Some(135000));
+        assert_eq!(parse_cn_amount("壹拾肆圆整"), Some(1400));
+        assert_eq!(parse_cn_amount("柒拾柒圆贰角壹分"), Some(7721));
+        assert_eq!(parse_cn_amount("壹佰零叁圆玖角整"), Some(10390));
+        assert_eq!(
+            uppercase_amount("价税合计（大写）贰佰伍拾圆整（小写）¥25000.."),
+            Some("250.00".to_string())
+        );
+    }
+
+    #[test]
+    fn fuel_invoice_uses_total_and_fuel_kind() {
+        let text = "电子发票（普通发票）\n发票号码：27357200000011609252\n开票日期：2027年01月01日\n销\n售\n方\n名称：莆田市兴拓科技有限公司北岸莆禧加油站\n价税合计（大写）\n（小写）\n贰佰伍拾圆整 ¥250.00\n成品油\n*汽油*92号汽油 92号 升 32.216495 6.86725664 221.24 13% 28.76\n交易时间：2026-12-28 21:19:14";
+        let info = parse_text(text);
+        assert_eq!(info.kind, "加油票");
+        assert_eq!(info.amount, "250.00");
+        assert!(info.date == "2026-12-28" || info.date == "2027-01-01");
+        assert!(info.invoice.ends_with("609252"));
+    }
+
+    #[test]
+    fn broken_layout_total_does_not_override_clean_total() {
+        let texts = PdfText {
+            all: "电子发票（普通发票）\n发票号码：27357200000011609252\n成品油 *汽油*92号汽油\n贰佰伍拾圆整 ¥250.00\n交易时间：2026-12-28 21:19:14".to_string(),
+            layout: "电子发票（普通发票） 成品油 *汽油*92号汽油 价税合计（大写） 贰佰伍拾圆整 （小写） ¥ 2 5 0 0 0 . . 合计 ¥ 2 2 1 2 4".to_string(),
+        };
+        let info = parse_pdf_texts(&texts);
+        assert_eq!(info.kind, "加油票");
+        assert_eq!(info.amount, "250.00");
+    }
+
+    #[test]
+    fn taxi_amount_without_currency_symbol() {
+        let ocr = "发票代码：113002334010\n发票号码：43672396\n识别码：D8WUUYH4L742\n出租汽车\n期：\n2026-12-30\n车：\n17:09\n浙：\n2.40\n里程：\n33.3km\n候发票\n90:07.00\n81.60 π\n额：\n";
+        let info = parse_text(ocr);
+        assert_eq!(info.kind, "出租车票");
+        assert_eq!(info.date, "2026-12-30");
+        assert_eq!(info.amount, "81.60");
+    }
+
+    #[test]
+    fn flight_total_uses_full_number() {
+        let text = "电子发票（航空运输电子客票行程单） 发票号码:26948731111088279865 马桂全 131002********1010 CNY 1573.39 CNY 128.44 CNY 1905.00 7312457868024 北京大兴 厦门航空 MF1043 2026年11月07日";
+        let info = parse_text(text);
+        assert_eq!(info.kind, "机票");
+        assert_eq!(info.amount, "1905.00");
+    }
+
+    #[test]
+    fn boarding_pass_name_and_destination() {
+        let text = "航旅纵横\n电子登机凭证\nUmetrip.com\n坐飞机就用航旅纵横APP\n登机牌\nBOARDING PASS\n中国航信\nTravelSky\n何佳奇\n姓名：\n航班号\nMF8488\n出发地：\n重庆\n到达地：福州\nName\nHEJIAQI\nFlight\nFrom\nCKG\nTo\nFOC\n舱位：\nClass\nZ\n航班日期：\nDate\n2026-06-23\n序号：\nBD NO\n2\n安检口：T3A-DC43\n机场安全检查\n安检验讫\n登机口\nG15\n登机时间\n10:25\n座位号\n51C\nGate\nBD Time\nSeat\n客票号：\nETKT\n7312452814537\n身份证：\nNI\n130427***********1916\n常客卡：\nC/MF6707175764\n打开航旅纵横App，扫码查看\n乘机凭证\n第1页/共1页\n";
+        let info = parse_text(text);
+        assert_eq!(info.kind, "登机凭证");
+        assert_eq!(info.name, "何佳奇");
+        assert_eq!(info.from, "重庆");
+        assert_eq!(info.to, "福州");
+        assert_eq!(info.vehicle, "MF8488");
+        assert_eq!(info.date, "2026-06-23");
+        assert_eq!(
+            detailed_name(&info).unwrap(),
+            "机票_登机凭证_2026-06-23_何佳奇_MF8488_重庆-福州"
+        );
+    }
+
 }
